@@ -83,6 +83,7 @@ layout(location=8) in vec4 b_normal;
 flat out mediump vec4 v_color;
 #if SHADE == LIT || (SHADE == UNLIT && defined(TEXTURED))
 out mediump vec3 v_lamps;
+out highp vec3 v_place;
 #endif
 #ifdef NEEDS_VIEW
 out highp vec3 v_view;
@@ -168,6 +169,7 @@ void main() {
           + lamp*vec3(.41,.29,.15) - aisle*vec3(.16,.12,.02)
           + desk*vec3(.36,.25,.065) + violet*vec3(.39,.01,.80)
           + dusk*vec3(.14,.15,.53);
+  v_place = world;
 #endif
 #if SHADE == WET
   v_skin = a_pos * i_scale.xyz * m_params.y;
@@ -222,7 +224,7 @@ void main() {
   // Inset a little to keep filter taps on their side of the cell at oblique angles.
   v_uv = a_uv;
 #if defined(TEXTURED) && SHADE == UNLIT
-  if (m_params.w == 42.0 || m_params.w == 44.0) {
+  if (m_params.w == 42.0 || m_params.w == 44.0 || m_params.w == 45.0) {
     highp float cell = floor(i_scale.w + 0.5);
     highp vec2 grid = m_params.yz;
     highp vec2 inset = mix(vec2(0.007), vec2(0.993), vec2(a_uv.x, 1.0 - a_uv.y));
@@ -258,6 +260,7 @@ const FRAGMENT = `
 flat in mediump vec4 v_color;
 #if SHADE == LIT || (SHADE == UNLIT && defined(TEXTURED))
 in mediump vec3 v_lamps;
+in highp vec3 v_place;
 #endif
 #ifdef NEEDS_VIEW
 in highp vec3 v_view;
@@ -567,6 +570,26 @@ float letter(highp vec2 uv) {
 }
 #endif
 
+#if SHADE == LIT || (SHADE == UNLIT && defined(TEXTURED))
+// REWIND. The ceiling's fluorescent tubes, mirrored in whatever is glossy enough to show them. They hang in a
+// known grid, so where a reflected ray meets the ceiling says how much tube it sees. Goes out with the power.
+vec3 tubes(vec3 n, vec3 v, float rough, float f0) {
+  highp vec3 r = reflect(-v, n);
+  highp float t = max(3.5 - v_place.y, 0.0) / max(r.y, 0.04);
+  highp vec2 hit = v_place.xz + r.xz * t;
+  highp vec2 q = abs(fract((hit - vec2(-4.13,1.45)) / vec2(2.75,3.0) + 0.5) - 0.5) * vec2(2.75,3.0);
+  // A tight bend shows the tubes too small to draw, so it blurs them instead of sparkling.
+  float bend = min(length(dFdx(n)) + length(dFdy(n)), 0.5);
+  float s = 0.025 + (rough * rough * 0.55 + bend * 1.6) * min(float(t), 4.0);
+  float strip = smoothstep(0.9 + s, 0.9 - s, float(q.x)) * smoothstep(0.18 + s, max(0.18 - s, -0.18), float(q.y)) * 0.18 / (0.18 + s * 0.5);
+  strip *= step(abs(float(hit.x)), 5.6) * step(-9.2, float(hit.y)) * step(float(hit.y), 3.1);
+  strip *= smoothstep(0.04, 0.12, float(r.y));
+  float e = 1.0 - clamp(dot(n, v), 0.0, 1.0);
+  float f = f0 + (1.0 - f0) * e * e * e * e * e * (1.0 - rough);
+  return vec3(1.0,.92,.74) * strip * f * smoothstep(0.24, 0.8, e_sun.w);
+}
+#endif
+
 void main() {
   vec3 c = v_color.rgb;
   float alpha = v_color.a;
@@ -677,6 +700,7 @@ void main() {
   float edge = max(0.0,1.0 - max(dot(v,n),0.0));
   vec3 rim = mix(vec3(.065,.012,.039),vec3(.008,.071,.14),n.x*.5+.5);
   c = lit(c, n, v)*v_lamps + m_emissive.rgb + rim*(edge*edge)*(1.0-m_info.w);
+  if (m_info.w < 0.5) c += tubes(n, v, m_info.w, 0.045) * 13.0;
 #elif SHADE == WET
   highp vec3 across = fwidth(v_skin);
   // Bumps smaller than a pixel would only sparkle, so they flatten out first.
@@ -712,17 +736,20 @@ void main() {
 #else
   c += m_emissive.rgb;
 #if SHADE == UNLIT && defined(TEXTURED)
+  vec3 sheen = vec3(0.0);
   if (m_params.w == 44.0) {
     // Printed surfaces darken with the ceiling lights. CRT and control pixels stay readable.
     float level = clamp((e_sun.w - 0.10)*1.12,0.04,1.0);
     c *= mix(vec3(.025,.045,.14),clamp(v_lamps,vec3(.3),vec3(1.18)), level);
+    sheen = tubes(n, v, 0.3, 0.04) * 1.5;
   } else if (m_params.w == 43.0) {
     vec2 d = fract(v_uv * vec2(.793,.667)+.5)-.5;
     float pool = max(0.0,1.0 - dot(d,d)*2.);
     c *= vec3(.58,.61,.86)*(.62+pool*.85)*min(e_sun.w,1.0);
   }
+  if (m_params.w == 45.0) sheen = tubes(n, v, 0.12, 0.05) * 1.1;
   // Undoes ahead what encode does, so that a picture of a screen keeps its own colours.
-  c = mix(c, c / (max(1.0 - c, 0.015) * e_sun.w), m_params.x);
+  c = mix(c, c / (max(1.0 - c, 0.015) * e_sun.w), m_params.x) + sheen;
 #endif
 #endif
 #endif
@@ -797,8 +824,10 @@ export function programSource(key) {
   const surface = isSurface(abi, shade);
   if (surface) defines.push('#define SURFACE');
   const lit = surface || shade === abi.SHADE_LIT || shade === abi.SHADE_GLOW || shade === abi.SHADE_WET || shade === abi.SHADE_LIQUID || gore;
-  if (lit) defines.push('#define NEEDS_NORMAL');
-  if (lit || shade === abi.SHADE_GRID || on(KEY_FOG)) defines.push('#define NEEDS_VIEW');
+  // REWIND. Printed card and screens mirror the ceiling lights, so they need to know which way they face.
+  const sheen = shade === abi.SHADE_UNLIT && on(KEY_TEXTURE);
+  if (lit || sheen) defines.push('#define NEEDS_NORMAL');
+  if (lit || sheen || shade === abi.SHADE_GRID || on(KEY_FOG)) defines.push('#define NEEDS_VIEW');
   if (on(KEY_TEXTURE) || shade === abi.SHADE_WORN || shade === abi.SHADE_GRID || shade === abi.SHADE_BEAM || shade === abi.SHADE_LIQUID || gore) defines.push('#define NEEDS_UV');
   if (on(KEY_TEXTURE)) defines.push('#define TEXTURED');
   if (on(KEY_TWO_SIDED)) defines.push('#define TWO_SIDED');

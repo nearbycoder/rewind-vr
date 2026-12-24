@@ -98,7 +98,22 @@ export async function squeeze(ctx,side,on=true){
   await ctx.page.evaluate(([side,v])=>arms.squeeze(side,v),[side,on?1:0])
   await ctx.frames(on?4:8)
 }
+// Customers walk to the counter, and lay things down once they are there.
+export async function arrival(ctx){
+  await ctx.page.waitForFunction(()=>shift.host.sense[0]===1,null,{timeout:12000*patience}).catch(()=>{throw Error('the customer never reached the counter')})
+  await ctx.frames(3)
+}
+// Until something has stopped moving.
+async function still(ctx,index){
+  for(let i=0,old;i<60;i++){
+    const {p}=await thing(ctx,index)
+    if(old&&Math.hypot(...p.map((v,k)=>v-old[k]))<.0008)return
+    old=p
+    await ctx.frames(3)
+  }
+}
 export async function grab(ctx,side,index,offset=[0,0,0]){
+  await still(ctx,index)
   const t=await thing(ctx,index)
   assert.ok(t.id>=0,'thing '+index+' is there to take')
   await reach(ctx,side,t.p.map((v,i)=>v+offset[i]))
@@ -108,7 +123,7 @@ export async function grab(ctx,side,index,offset=[0,0,0]){
 export const carry=(ctx,side,index,p,opts)=>reach(ctx,side,p,{item:index,...opts})
 export async function poke(ctx,side,p){
   await squeeze(ctx,side,false)
-  const above=[p[0],p[1]+.07,p[2]+.02]
+  const above=[p[0],p[1]+.115,p[2]+.02]
   await reach(ctx,side,above,{tip:true})
   await reach(ctx,side,p,{tip:true,speed:.02})
   await reach(ctx,side,above,{tip:true})
@@ -149,6 +164,7 @@ export async function walk(ctx,...stops){
 const phase=(ctx,p)=>ctx.page.waitForFunction(p=>shift.s.a.phase===p,p,{timeout:6000*patience})
 // Scan, card, cash, hand it over.
 export async function serve(ctx){
+  await arrival(ctx)
   const {target}=await ctx.state(),box=(await caseOf(ctx,target)).index
   if((await thing(ctx,box)).hand<0)await grab(ctx,'right',box)
   await carry(ctx,'right',box,scanner,{within:.03})
@@ -168,7 +184,7 @@ export async function serve(ctx){
   await carry(ctx,'right',box,[-.06,1.15,-.68],{within:.03})
   await letGo(ctx,'right')
   await ctx.page.waitForFunction(p=>shift.s.a.phase!==p,P.RECEIPT,{timeout:6000*patience})
-  await ctx.frames(20)
+  if((await ctx.state()).guest>=0)await arrival(ctx)
 }
 // One hand holds the case and the other draws the lid away.
 export async function open(ctx,box){
@@ -189,7 +205,7 @@ export async function takeOut(ctx,look=true){
 export async function mend(ctx){
   const damage=()=>ctx.page.evaluate(()=>shift.s.stock[shift.s.a.selected].damage)
   if(!await damage())return
-  await carry(ctx,'right',I.TAPE,[.17,1.05,-.3])
+  await carry(ctx,'right',I.TAPE,[.17,1.1,-.3])
   await letGo(ctx,'right')
   for(let d;(d=await damage());){
     // The kit is a step to the left, so the tool can come to hand the way it does for a player: pointed at.
@@ -212,6 +228,9 @@ export async function rewind(ctx){
   await ctx.page.waitForFunction(()=>!shift.s.a.motor&&!shift.s.stock[shift.s.a.selected].position,null,{timeout:12000*patience})
   await ctx.frames(16)
   await grab(ctx,'right',I.TAPE)
+  // Nobody is in a hurry. The deck must not take it straight back.
+  await ctx.frames(34)
+  assert.equal((await ctx.state()).hand,H.OUTSIDE,'the tape stays in the hand that took it')
 }
 export async function pack(ctx,box){
   const [x,y,z]=(await thing(ctx,box)).p

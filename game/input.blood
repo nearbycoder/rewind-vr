@@ -123,6 +123,10 @@ struct Tools {
     side: f32
     curl: [f32; 2] = [0.0; 2]
     poking: bool = false
+    /// How far to close round what is held, or -1 for an empty hand.
+    hold: f32 = -1.0
+    /// Lifts a bare hand onto the surface it is resting on.
+    raise: f32 = 0.0
 }
 
 fn Tools.new(mut w: bxr.World, k: Kit, look: bxr.interact.Look, right: bool) -> Tools {
@@ -151,9 +155,11 @@ fn bone(mut w: bxr.World, e: bxr.Entity, a: math.Vec3, b: math.Vec3) {
 }
 
 /// Fingers close with the grip and the index finger with the trigger. Until then it points where it will press.
+/// Round something held they stop where it is thick, whatever the buttons say.
 fn Tools.bend(mut t: Tools, mut w: bxr.World, dt: f32, act: bxr.interact.Actor) {
-    t.curl[0] = approach(t.curl[0],std.f32.max(act.grab.value,0.22),dt*22.0)
-    t.curl[1] = approach(t.curl[1],std.f32.max(act.select.value,act.grab.value*0.7),dt*22.0)
+    let full = t.hold >= 0.0
+    t.curl[0] = approach(t.curl[0],if full { t.hold } else { std.f32.max(act.grab.value,0.22) },dt*22.0)
+    t.curl[1] = approach(t.curl[1],if full { t.hold*0.92 } else { std.f32.max(act.select.value,act.grab.value*0.7) },dt*22.0)
     let s = t.side
     for i in 0..4u64 {
         let knuckle = v(s*0.021,-0.033,-0.024+i.to_f32()*0.0235)
@@ -187,7 +193,12 @@ fn Game.gloves(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
         let b = g.clerk.reach[i]
         let ray = b.kind != Z_NOTHING && !b.near && g.clerk.grip[i] < 0
         let h = if ray { Hit { kind: b.kind, arg: b.arg, dist: b.score, at: b.at, normal: b.normal } } else { Hit {} }
-        g.tools[i].paint(mut w,f,i,actors[i],h,actors[i].active)
+        g.tools[i].raise = g.clerk.rest[i]
+        g.tools[i].hold = wrap_round(g.clerk.grip[i])
+        let act = actors[i]
+        act.grip.pos.y += g.clerk.rest[i]
+        act.tip.y += g.clerk.rest[i]
+        g.tools[i].paint(mut w,f,i,act,h,act.active)
     }
 }
 
@@ -199,9 +210,10 @@ fn Tools.paint(mut tool: Tools, mut w: bxr.World, f: bxr.input.Frame, i: u64, ac
         let e = tool.tips[j]
         w.set_shown(e,bare)
         if bare {
-            let b = f.joint_pos(i,j)
+            let rest = v(0.0,if h.kind == Z_XR_KEY { 0.0 } else { tool.raise },0.0)
+            let b = f.joint_pos(i,j).add(rest)
             let start = if j==0 || j==1 || j==5 || j==10 || j==15 || j==20 { 0u64 } else { j-1 }
-            let a = f.joint_pos(i,start)
+            let a = f.joint_pos(i,start).add(rest)
             w.set_pos(e,a.lerp(b,0.5))
             w.set_scale(e,v(0.019,0.019,a.distance(b)+0.018))
             if a.distance(b)>0.0001 { w.set_rot(e,math.Quat.from_rotation_arc(math.Vec3.Z,b.sub(a))) }

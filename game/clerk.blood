@@ -33,6 +33,8 @@ struct Thing {
     resting: bool = false
     fly: f32 = 0.0
     lost: f32 = 0.0
+    /// Still being passed across the counter.
+    slow: f32 = 0.0
     role: i32 = 0
     slot: i32 = -1
 }
@@ -72,6 +74,10 @@ struct Clerk {
     since: [f32; 2] = [0.0; 2]
     from: [Thing; 2] = [Thing {}; 2]
     tip: [i32; 2] = [-1; 2]
+    /// The last button each fingertip was on, and for how long it has been off it.
+    pressed: [i32; 2] = [-1; 2]
+    off: [f32; 2] = [1.0; 2]
+    exit: [math.Vec3; 2] = [math.Vec3.ZERO; 2]
     armed: [bool; 2] = [true; 2]
     reach: [Reach; 2] = [Reach {}; 2]
     /// The hand that took hold of a case the other hand was already holding.
@@ -97,6 +103,20 @@ struct Clerk {
     /// A bare hand is steering the game on the counter TV, or nobody has hold of a cabinet.
     console: bool = false
     drag: math.Vec3 = math.Vec3.ZERO
+    /// The tape has been well away from every deck since it was picked up, so the next slot it meets may have it.
+    away: bool = true
+    /// The customer is at the counter, so things can change hands.
+    here: bool = true
+    /// Soft darkness under everything loose and under both hands.
+    shades: Vec<bxr.Entity> = []
+    /// How far each hand and whatever it holds is raised so it rests on the counter instead of sinking in.
+    rest: [f32; 2] = [0.0; 2]
+    knocks: [i32; 2] = [0; 2]
+    force: [f32; 2] = [0.0; 2]
+    /// The last thing to land: how many so far, how hard, and where.
+    thuds: i32 = 0
+    thud: f32 = 0.0
+    thud_at: math.Vec3 = math.Vec3.ZERO
     /// Where each hand pinches, then where each fingertip is.
     fingers: [math.Vec3; 4] = [math.Vec3.ZERO; 4]
 }
@@ -107,11 +127,14 @@ fn Clerk.new(mut w: bxr.World, k: Kit) -> Clerk {
     let bodies = stock_room(mut w,k,mut faces)
     let things = Vec<Thing>.new()
     for _ in 0..THINGS { things.push(Thing {}) }
-    let c = Clerk { desk, things, bodies, faces }
+    let shades = Vec<bxr.Entity>.new()
+    for _ in 0..THINGS+2 { shades.push(k.dark(mut w,bxr.input.Pose.IDENTITY,1.0,1.0,0.0)) }
+    let c = Clerk { desk, things, bodies, faces, shades }
     w.set_shown(c.desk.root,false)
     w.set_shown(c.desk.bubble,false)
     w.set_shown(c.desk.caption,false)
     for e in c.desk.halos { w.set_shown(e,false) }
+    for e in c.shades { w.set_shown(e,false) }
     c
 }
 
@@ -133,6 +156,7 @@ fn Clerk.sleep(mut c: Clerk, mut w: bxr.World, mut r: Room) {
     w.set_shown(c.desk.bubble,false)
     w.set_shown(c.desk.caption,false)
     for e in c.desk.halos { w.set_shown(e,false) }
+    for e in c.shades { w.set_shown(e,false) }
     w.set_shown(r.card,true)
     r.taken.truncate(0)
     r.till_open = false
@@ -234,7 +258,7 @@ fn Clerk.supply(mut c: Clerk, s: Store, mut r: Room, ctl: [f32]) {
         if t.role == ROLE_SOLD { c.things[i].role = ROLE_LOOSE }
     }
     if !closed {
-        let lay = ctl[20] < 0.5 && a.phase == P_REQUEST && a.mode != M_NIGHTMARE
+        let lay = c.here && ctl[20] < 0.5 && a.phase == P_REQUEST && a.mode != M_NIGHTMARE
         for j in 0..3u64 {
             let id = if lay { ctl[7+j].to_i32() } else { -1i32 }
             if id == c.laid[j] { continue }
@@ -242,14 +266,16 @@ fn Clerk.supply(mut c: Clerk, s: Store, mut r: Room, ctl: [f32]) {
             let old = c.find(c.laid[j])
             if ctl[20] > 0.5 && old >= 0 && c.things[old.to_u64()].hand < 0 && c.things[old.to_u64()].role == ROLE_PICK { c.drop_all_of(old.to_u64()) }
             c.laid[j] = id
-            if s.valid(id) && c.find(id) < 0 { let _ = c.put(id,choice_pose(j,level),ROLE_PICK) }
+            if s.valid(id) && c.find(id) < 0 { c.offer(c.put(id,choice_pose(j,level),ROLE_PICK),0.45+j.to_f32()*0.13) }
         }
-        if a.phase == P_RETURN && c.find(a.return_id) < 0 { let _ = c.put(a.return_id,mat_pose(level),ROLE_RETURN) }
-        if s.valid(a.selected) && c.find(a.selected) < 0 { let _ = c.put(a.selected,mat_pose(level),ROLE_LOOSE) }
+        if a.phase == P_RETURN && c.here && c.find(a.return_id) < 0 { c.offer(c.put(a.return_id,mat_pose(level),ROLE_RETURN),0.5) }
+        if (a.phase != P_RETURN || c.here) && s.valid(a.selected) && c.find(a.selected) < 0 { let _ = c.put(a.selected,mat_pose(level),ROLE_LOOSE) }
         for i in 0..s.stock.len() {
             let state = s.stock[i].status
             let id = i.to_i32()
             if (state != S_BIN && state != S_MISPLACED) || c.find(id) >= 0 { continue }
+            // Still under the customer's arm.
+            if a.phase == P_RETURN && id == a.return_id { continue }
             let used = 0i32
             for j in 0..CASES { let t = c.things[j]; if t.id >= 0 && t.slot >= 0 { used = used | (1i32 << t.slot) } }
             let slot = 0i32
@@ -275,12 +301,13 @@ fn Clerk.supply(mut c: Clerk, s: Store, mut r: Room, ctl: [f32]) {
         if id >= 0 { let _ = r.make_slot(s,id) }
     }
     if ctl[20] > 0.5 { for j in 0..3u64 { let id = ctl[7+j].to_i32(); if s.valid(id) { let _ = r.make_slot(s,id) } } }
-    let counter = a.guest >= 0 && !closed && a.mode != M_CHALLENGE && a.mode != M_NIGHTMARE
+    let counter = c.here && a.guest >= 0 && !closed && a.mode != M_CHALLENGE && a.mode != M_NIGHTMARE
     // A scanned card stays in the fingers until they open.
     let carded = c.things[I_CARD.to_u64()]
     c.keep(I_CARD.to_u64(),(counter && a.card != 0 && carded.id >= 0 && carded.hand >= 0) || counter && a.card == 0 && (a.phase == P_REQUEST || a.phase == P_APPROVED) && (!s.rated() || a.verified == 0 || a.phase == P_REQUEST),at(0.292,0.966+level,-0.655,-0.22,-HALF))
     c.keep(I_CASH.to_u64(),counter && a.phase == P_APPROVED && a.card != 0 && a.scanned != 0,at(0.1,0.97+level,-0.66,0.16,-HALF))
     c.keep(I_SLIP.to_u64(),a.phase == P_RECEIPT && a.last_total > 0 && !c.torn,till_pose().compose(at(0.407,0.285+level,0.066,0.0,-0.19)))
+    for i in [I_CARD.to_u64(),I_CASH.to_u64()] { if c.things[i].id >= 0 && c.things[i].vel == NEW { c.things[i].vel = math.Vec3.ZERO; c.offer(i.to_i32(),0.4) } }
     if a.phase != P_APPROVED { c.till = false }
     let kit = kit_pose()
     c.keep(I_PENCIL.to_u64(),!closed,kit.compose(at(-0.03,0.082+level,0.055,0.0,-0.5,-0.22)))
@@ -290,11 +317,22 @@ fn Clerk.supply(mut c: Clerk, s: Store, mut r: Room, ctl: [f32]) {
     r.torn = c.torn || slip.hand >= 0 || (slip.id >= 0 && !slip.pinned)
 }
 
+/// Marks a thing that was not there last frame.
+const NEW: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 1000.0 }
+
+/// Starts in the customer's hand and is laid down from there.
+fn Clerk.offer(mut c: Clerk, i: i32, time: f32) {
+    if i < 0 { return }
+    let k = i.to_u64()
+    c.things[k].slow = time
+    c.things[k].pose.pos = v(-0.085+c.things[k].home.pos.x*0.3,1.19,-1.1)
+}
+
 /// Something the counter provides. It exists while it is needed and always knows its way home.
 fn Clerk.keep(mut c: Clerk, i: u64, on: bool, home: bxr.input.Pose) {
     let t = c.things[i]
     if !on { if t.id >= 0 { c.drop_all_of(i) }; return }
-    if t.id < 0 { c.things[i] = Thing { id: 0, pose: home, home, pinned: true }; return }
+    if t.id < 0 { c.things[i] = Thing { id: 0, pose: home, home, pinned: true, vel: NEW }; return }
     c.things[i].home = home
 }
 
@@ -520,6 +558,7 @@ fn Clerk.use(mut c: Clerk, i: u64, act: bxr.interact.Actor, s: Store, r: Room) {
             c.tell(D_KEY,Z_EJECT,if a.hand == H_REWINDER { Z_DECK } else { Z_CONSOLE },i)
             c.wait = ANSWER
         } else { c.cue(C_PICKUP,i) }
+        c.away = a.hand < H_REWINDER
         c.take(k,i,act,b.near)
         return
     }
@@ -604,8 +643,11 @@ fn Clerk.work(mut c: Clerk, i: u64, k: u64, act: bxr.interact.Actor, s: Store, r
     } else if wants { c.study = std.f32.max(0.0,c.study-f.dt*2.0) }
     if k == I_TAPE.to_u64() && a.hand == H_OUTSIDE && c.wait <= 0.0 && c.since[i] > 0.3 {
         // Decks pull a tape out of the fingers once it is far enough in.
-        let deck = c.nearest_deck(s,t.pose.pos,r.level,0.062)
-        if deck != 0 { c.insert(deck,i) }
+        if !c.away { c.away = c.nearest_deck(s,t.pose.pos,r.level,0.12) == 0 }
+        else {
+            let deck = c.nearest_deck(s,t.pose.pos,r.level,0.062)
+            if deck != 0 { c.insert(deck,i) }
+        }
     }
     if k == I_CASH.to_u64() && !c.till && t.pose.pos.distance(drawer_point(r.level)) < 0.3 { c.till = true; c.cue(C_COINS,i) }
     if k == I_PENCIL.to_u64() || k == I_SWAB.to_u64() {
@@ -737,7 +779,7 @@ fn Clerk.let_go(mut c: Clerk, i: u64, act: bxr.interact.Actor, s: Store, r: Room
         if a.hand != H_OUTSIDE || c.wait > 0.0 { return }
         let deck = c.nearest_deck(s,p,level,0.17)
         let box = c.find(a.selected)
-        if box >= 0 && from_box(c.things[box.to_u64()].pose,item_size(0),p) < 0.055 && deck == 0 {
+        if box >= 0 && from_box(c.things[box.to_u64()].pose,item_size(0),p) < 0.055+c.rest[i] && deck == 0 {
             c.things[k].pinned = true
             c.things[k].home = c.packed(s)
             c.wait = ANSWER
@@ -764,7 +806,7 @@ fn Clerk.let_go(mut c: Clerk, i: u64, act: bxr.interact.Actor, s: Store, r: Room
 /// How high the surface under a point is.
 fn support(r: Room, p: math.Vec3) -> f32 {
     let best = 0.0f32
-    if p.x.abs() < 2.42 && p.z < -0.12 && p.z > -1.12 { best = 0.957+r.level }
+    if p.x.abs() < 2.42 && p.z < -0.12 && p.z > -1.12 { best = 0.9615+r.level }
     let desk = office_pose().pos
     if (p.x-desk.x).abs() < 0.8 && p.z > desk.z-0.42 { best = 0.772 }
     for z in r.zones {
@@ -783,7 +825,8 @@ fn Clerk.fall(mut c: Clerk, r: Room, dt: f32) {
         if t.id < 0 || t.hand >= 0 { continue }
         if t.fly > 0.0 { t.fly -= dt }
         if t.pinned {
-            let k = std.f32.clamp(dt*15.0,0.0,1.0)
+            let k = std.f32.clamp(dt*(if t.slow > 0.0 { 6.5 } else { 15.0 }),0.0,1.0)
+            if t.slow > 0.0 { t.slow -= dt }
             t.pose = bxr.input.Pose { pos: t.pose.pos.lerp(t.home.pos,k), rot: t.pose.rot.slerp(t.home.rot,k) }
             c.things[i] = t
             continue
@@ -799,8 +842,11 @@ fn Clerk.fall(mut c: Clerk, r: Room, dt: f32) {
             t.pose.pos.z = std.f32.clamp(t.pose.pos.z,-9.4,3.0)
             if t.pose.pos.y <= y && t.vel.y < 0.0 {
                 t.pose.pos.y = y
+                c.thuds += 1
+                c.thud = std.f32.clamp(-t.vel.y/3.4,0.06,1.0)*(if i < CASES || i == I_TAPE.to_u64() { 1.0 } else { 0.45 })
+                c.thud_at = t.pose.pos
                 t.vel = if t.vel.y < -1.3 { v(t.vel.x*0.45,-t.vel.y*0.24,t.vel.z*0.45) } else { math.Vec3.ZERO }
-                if t.vel == math.Vec3.ZERO { t.resting = true; c.cue(C_PUTDOWN,c.lead) }
+                if t.vel == math.Vec3.ZERO { t.resting = true }
             }
         } else { t.pose.pos.y = y }
         if t.resting || t.pose.pos.y < y+0.12 {
@@ -868,7 +914,11 @@ fn Clerk.step(mut c: Clerk, mut w: bxr.World, s: Store, mut r: Room, t: bxr.inpu
                 let g = std.f32.clamp(dt*19.0,0.0,1.0)
                 let now = c.things[k].pose
                 c.things[k].pose = bxr.input.Pose { pos: now.pos.lerp(goal.pos,g), rot: now.rot.slerp(goal.rot,g) }
-            } else { c.things[k].pose = goal }
+            } else {
+                c.settle(i,surface(r,goal.pos)-lowest(goal,item_size(k)),act.linear_vel.y,dt)
+                goal.pos.y += c.rest[i]
+                c.things[k].pose = goal
+            }
             c.lead = i
             // The trigger flips the lid of a case held by the grip, for anyone playing one handed.
             if !c.by_trigger[i] && act.kind == bxr.abi.HAND_CONTROLLER && act.select.down && k < CASES { c.tell(D_LID,c.things[k].id,0,i) }
@@ -876,6 +926,7 @@ fn Clerk.step(mut c: Clerk, mut w: bxr.World, s: Store, mut r: Room, t: bxr.inpu
             if !holding { c.let_go(i,act,s,r,assist) } else if !frozen { c.work(i,k,act,s,r,f) }
             continue
         }
+        c.settle(i,surface(r,act.grip.pos)-act.grip.pos.y+0.034,act.linear_vel.y,dt)
         if c.lid == i.to_i32() { c.lift(i,act); continue }
         if frozen || busy[i] || !act.active { c.tip[i] = -1; continue }
         if playing && ctl[19] < 0.0 && act.kind == bxr.abi.HAND_TRACKED_HAND { c.gamepad(i,act); continue }
@@ -888,14 +939,97 @@ fn Clerk.step(mut c: Clerk, mut w: bxr.World, s: Store, mut r: Room, t: bxr.inpu
             c.tip[i] = code
             c.use(i,act,s,r)
         } else {
-            if code >= 0 && code != c.tip[i] && !act.grab.held {
+            // A finger lifting off grazes the edge of what it pressed. That is not a second press.
+            if code >= 0 && code != c.tip[i] && !act.grab.held && (code != c.pressed[i] || c.off[i] > 0.16) {
                 if b.tip == Z_XR_KEY { c.tell(D_ENTER,0,0,i); c.lead = i } else { c.press(b.tip,b.tip_arg,i) }
             }
             c.tip[i] = code
+            if code >= 0 { c.pressed[i] = code; c.off[i] = 0.0; c.exit[i] = act.tip }
+            else { c.off[i] += if act.tip.distance(c.exit[i]) > 0.024 { 1.0 } else { dt } }
         }
     }
     c.fall(r,dt)
     let _ = a
+}
+
+/// The height of the counter or the office desk under a point, or far below when there is neither. Flat tops only:
+/// machines stay soft, so nobody has to line a tape up with a slot to the millimetre.
+fn surface(r: Room, p: math.Vec3) -> f32 {
+    if p.x.abs() < 2.4 && p.z < -0.14 && p.z > -1.1 { return 0.9615+r.level }
+    let desk = office_pose().pos
+    if (p.x-desk.x).abs() < 0.78 && p.z > desk.z-0.38 { return 0.772 }
+    -9.0
+}
+
+/// The lowest corner of a box, however it is held.
+fn lowest(p: bxr.input.Pose, size: math.Vec3) -> f32 {
+    let x = p.rot.mul_vec3(math.Vec3.X).y.abs()*size.x
+    let y = p.rot.mul_vec3(math.Vec3.Y).y.abs()*size.y
+    let z = p.rot.mul_vec3(math.Vec3.Z).y.abs()*size.z
+    p.pos.y-0.5*(x+y+z)
+}
+
+/// Holds a hand up on the surface it has just reached, and notes how hard it got there. A hand that comes
+/// from underneath is left alone.
+fn Clerk.settle(mut c: Clerk, i: u64, deep: f32, speed: f32, dt: f32) {
+    let was = c.rest[i]
+    if deep <= 0.0 || deep > (if was > 0.0 { 0.5 } else { 0.17 }) { c.rest[i] = approach(was,0.0,dt*20.0); if c.rest[i] < 0.0005 { c.rest[i] = 0.0 }; return }
+    if was == 0.0 && speed < -0.12 {
+        c.knocks[i] += 1
+        c.force[i] = std.f32.clamp(-speed/1.6,0.08,1.0)
+    }
+    c.rest[i] = deep
+}
+
+/// How far the fingers close round something this thick.
+fn wrap_round(k: i32) -> f32 {
+    if k < 0 { return -1.0 }
+    if k < I_TAPE { return 0.6 }
+    if k == I_TAPE { return 0.68 }
+    if k == I_CARD || k == I_CASH || k == I_SLIP { return 0.84 }
+    if k == I_PENCIL || k == I_SWAB { return 0.96 }
+    0.55
+}
+
+/// Darkens what is under each loose thing and each hand. It sharpens as they come down, which is most of what tells
+/// the eye how far away a surface is.
+fn Clerk.shade(c: Clerk, mut w: bxr.World, r: Room) {
+    for i in 0..THINGS+2 {
+        let e = c.shades[i]
+        let hand = i >= THINGS
+        let p = bxr.input.Pose.IDENTITY
+        let size = v(0.1,0.05,0.13)
+        let on = false
+        if hand {
+            let h = i-THINGS
+            p.pos = c.fingers[h].add(v(0.0,c.rest[h],0.035))
+            on = c.fingers[h] != math.Vec3.ZERO && c.grip[h] < 0
+        } else {
+            let t = c.things[i]
+            p = t.pose
+            size = item_size(i)
+            on = t.id >= 0 && t.role != ROLE_BIN && !(t.pinned && i > I_CASH.to_u64()) && !(i == I_TAPE.to_u64() && c.place != H_OUTSIDE)
+        }
+        let top = surface(r,p.pos)
+        let gap = lowest(p,size)-top
+        on = on && top > 0.0 && gap > -0.1 && gap < 0.42
+        w.set_shown(e,on)
+        if !on { continue }
+        // The shadow of a box: as long as the box is from above, turned the way it is turned.
+        let x = p.rot.mul_vec3(math.Vec3.X)
+        let y = p.rot.mul_vec3(math.Vec3.Y)
+        let z = p.rot.mul_vec3(math.Vec3.Z)
+        let long = if y.x*y.x+y.z*y.z > z.x*z.x+z.z*z.z { y } else { z }
+        let yaw = std.f32.atan2(long.x,long.z)
+        let c1 = std.f32.cos(yaw)
+        let s1 = std.f32.sin(yaw)
+        let wide = (x.x*c1-x.z*s1).abs()*size.x+(y.x*c1-y.z*s1).abs()*size.y+(z.x*c1-z.z*s1).abs()*size.z
+        let far = (x.x*s1+x.z*c1).abs()*size.x+(y.x*s1+y.z*c1).abs()*size.y+(z.x*s1+z.z*c1).abs()*size.z
+        let height = std.f32.max(gap,0.0)
+        place(mut w,e,at(p.pos.x,top+0.0035+0.0001*i.to_f32(),p.pos.z,yaw,-HALF))
+        w.set_scale(e,v(wide*1.55+height*0.5,far*1.45+height*0.5,1.0))
+        w.set_color(e,ink(WHITE,0.85*(1.0-height/0.42)*(1.0-height/0.42)))
+    }
 }
 
 /// The second hand on a case. Drawing it away swings the lid. If the first hand lets go, this one keeps the case.
@@ -981,7 +1115,7 @@ fn Clerk.draw(mut c: Clerk, mut w: bxr.World, s: Store, mut p: Props, r: Room, f
         w.set_rot(r.sticks[i],tilt.rot)
     }
     // Words. The customer speaks beside their own head, and short notes sit just above the working hand.
-    let talk = ctl[16] > 0.5 && a.realm == 0
+    let talk = ctl[16] > 0.5 && a.realm == 0 && c.here
     w.set_shown(c.desk.bubble,talk)
     if talk { place(mut w,c.desk.bubble,facing(v(0.54,1.85,-1.42),head)) }
     let note = ctl[15] > 0.5
@@ -1005,6 +1139,7 @@ fn Clerk.draw(mut c: Clerk, mut w: bxr.World, s: Store, mut p: Props, r: Room, f
         let size = 0.36*std.f32.clamp(next.distance(head)/0.62,0.8,3.2)
         w.set_scale(c.desk.caption,v(size,size*0.25,1.0))
     }
+    c.shade(mut w,r)
     c.glow(mut w,s,r,f,ctl)
 }
 

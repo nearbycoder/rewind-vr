@@ -1,0 +1,365 @@
+/// Everyone who is not the clerk. Customers come in through the front door or out of the aisles, wait their turn
+/// at the counter, and leave with what they paid for. The ledger decides who and when. This file only walks them there.
+namespace rewind
+
+const GUEST: u64 = 0
+const LEAVER: u64 = 1
+const BROWSER: u64 = 2
+const STOPS: u64 = 7
+const DOOR_Z: f32 = -9.7
+
+@derive(Copy)
+struct Visitor {
+    who: i32 = -1
+    pos: math.Vec3 = math.Vec3.ZERO
+    route: [math.Vec3; 7] = [math.Vec3.ZERO; 7]
+    stops: u64 = 0
+    next: u64 = 0
+    speed: f32 = 1.9
+    /// Which way to face on arrival.
+    face: f32 = 0.0
+    walk: Walk = Walk {}
+    steps: i32 = 0
+    /// Someone was in the way for this long.
+    held: f32 = 0.0
+    wait: f32 = 0.0
+    /// On the way out for good.
+    going: bool = false
+    /// The title under their arm, or -1.
+    carry: i32 = -1
+}
+
+struct Visitors {
+    people: [Visitor; 3] = [Visitor {}; 3]
+    cases: Vec<bxr.Entity>
+    covers: Vec<bxr.Entity>
+    shade: Vec<bxr.Entity>
+    doors: Vec<bxr.Entity>
+    swing: [f32; 2] = [0.0; 2]
+    /// The visit on stage. -1 for an empty counter and -2 before the first frame.
+    visit: i32 = -2
+    era: i32 = -1
+    /// The customer is close enough to talk and to hand things over.
+    arrived: bool = false
+    bought: i32 = -1
+    /// How often the front door has opened.
+    rings: i32 = 0
+    tours: i32 = 0
+    /// Where the guest's mouth is, for voices.
+    mouth: math.Vec3 = math.Vec3.ZERO
+}
+
+fn Visitors.new(mut w: bxr.World, k: Kit) -> Visitors {
+    let cases = Vec<bxr.Entity>.new()
+    let covers = Vec<bxr.Entity>.new()
+    let shade = Vec<bxr.Entity>.new()
+    let o = bxr.input.Pose.IDENTITY
+    for _ in 0..3u64 {
+        let root = clock_base(mut w,k,o)
+        let start = w.slots()
+        let _ = k.box(mut w,o,v(0.182,0.282,0.046),BLACK,0.006)
+        covers.push(k.image(mut w,k.jackets,at(0.0,0.0,0.0238),0.173,0.271))
+        group_all(mut w,root,start)
+        w.set_shown(root,false)
+        cases.push(root)
+        let dark = k.dark(mut w,o,0.92,0.8,0.62)
+        w.set_shown(dark,false)
+        shade.push(dark)
+    }
+    // Two glazed leaves, each hung from its outer edge.
+    let doors = Vec<bxr.Entity>.new()
+    for d in [-1.0f32,1.0] {
+        let hinge = at(d*1.44,0.0,DOOR_Z+0.07)
+        let leaf = clock_base(mut w,k,hinge)
+        let start = w.slots()
+        for x in [0.035f32,1.375] { let _ = k.box(mut w,local(hinge,-d*x,1.27,0.0),v(0.07,2.28,0.05),DARK,0.008) }
+        for y in [0.24f32,1.04,2.38] { let _ = k.box(mut w,local(hinge,-d*0.705,y,0.0),v(1.34,if y < 1.0 { 0.2 } else { 0.07 },0.045),if y == 1.04 { NAVY } else { DARK },0.008) }
+        let _ = k.tube(mut w,local(hinge,-d*1.27,1.13,0.075),0.036,0.5,CREAM)
+        for y in [0.94f32,1.32] { let _ = k.box(mut w,local(hinge,-d*1.27,y,0.045),v(0.026,0.03,0.06),SILVER) }
+        let _ = part(mut w,k.sheet,k.glass,local(hinge,-d*0.705,1.72,0.0),v(1.27,1.28,1.0),0xa9c4e8)
+        group_all(mut w,leaf,start)
+        doors.push(leaf)
+    }
+    Visitors { cases, covers, shade, doors }
+}
+
+fn at_counter(level: f32) -> math.Vec3 { v(-0.085,0.0,-1.35-std.f32.clamp(level,0.0,0.11)) }
+
+fn wrap(a: f32) -> f32 {
+    let x = a
+    while x > PI { x -= 2.0*PI }
+    while x < -PI { x += 2.0*PI }
+    x
+}
+
+fn Visitor.go(mut p: Visitor, route: [math.Vec3], face: f32) {
+    p.stops = route.len()
+    p.next = 0
+    p.held = 0.0
+    p.face = face
+    for i in 0..route.len() { p.route[i] = route[i] }
+}
+
+/// Appears at the first stop, already looking toward the second.
+fn Visitor.start(mut p: Visitor, who: i32, route: [math.Vec3], face: f32, speed: f32) {
+    p = Visitor { who, speed, pos: route[0], carry: -1 }
+    p.go(route,face)
+    p.next = 1
+    let way = route[1].sub(route[0])
+    p.walk.yaw = std.f32.atan2(way.x,way.z)
+}
+
+fn Visitor.there(p: Visitor) -> bool { p.next >= p.stops }
+
+/// How far there is still to walk.
+fn Visitor.left(p: Visitor) -> f32 {
+    let from = p.pos
+    let far = 0.0f32
+    for i in p.next..p.stops { far += from.distance(p.route[i]); from = p.route[i] }
+    far
+}
+
+fn Visitor.advance(mut p: Visitor, clerk: math.Vec3, dt: f32) {
+    if p.who < 0 { return }
+    if p.there() {
+        p.walk.gait = approach(p.walk.gait,0.0,dt*9.0)
+        // Only finish the turn. Feet stay where they are.
+        p.walk.yaw += wrap(p.face-p.walk.yaw)*std.f32.clamp(dt*6.0,0.0,1.0)
+        return
+    }
+    let way = p.route[p.next].sub(p.pos)
+    let far = way.length()
+    let last = p.next+1 == p.stops
+    if far < (if last { 0.03 } else { 0.3 }) {
+        p.next += 1
+        return
+    }
+    let want = std.f32.atan2(way.x,way.z)
+    let off = wrap(want-p.walk.yaw)
+    p.walk.yaw = wrap(p.walk.yaw+std.f32.clamp(off,-5.2*dt,5.2*dt))
+    let ahead = v(std.f32.sin(p.walk.yaw),0.0,std.f32.cos(p.walk.yaw))
+    let speed = p.speed*std.f32.max(0.08,1.0-off.abs()*0.62)
+    if last { speed *= std.f32.clamp(far/0.55+0.16,0.0,1.0) }
+    // Wait for a clerk who is standing in the way, but not for ever.
+    let near = v(clerk.x-p.pos.x,0.0,clerk.z-p.pos.z)
+    if near.length() < 0.8 && near.dot(ahead) > 0.2 && p.held < 1.6 { p.held += dt; speed = 0.0 }
+    let go = std.f32.min(speed*dt,far)
+    p.pos = p.pos.add((if last && far < 0.5 { way.scale(1.0/far) } else { ahead }).scale(go))
+    p.walk.gait = approach(p.walk.gait,std.f32.clamp(speed/1.35,0.0,1.0),dt*9.0)
+    let old = (p.walk.stride/PI).to_i32()
+    p.walk.stride += go*PI/(0.5+0.09*p.speed)
+    if (p.walk.stride/PI).to_i32() != old { p.steps += 1 }
+    if p.walk.stride > 200.0*PI { p.walk.stride -= 200.0*PI }
+}
+
+/// Places in front of the shelves, and how to reach each from the centre aisle.
+fn browse(i: i32) -> (math.Vec3, math.Vec3, f32) {
+    match i%6 {
+        0 => (v(1.9,0.0,-3.86),v(0.75,0.0,-3.2),PI)
+        1 => (v(-4.74,0.0,-3.5),v(-3.9,0.0,-3.1),-HALF)
+        2 => (v(-1.9,0.0,-3.86),v(-0.6,0.0,-3.15),PI)
+        3 => (v(2.4,0.0,-6.24),v(0.8,0.0,-6.0),PI)
+        4 => (v(4.72,0.0,-5.3),v(4.4,0.0,-3.5),HALF)
+        _ => (v(-2.4,0.0,-6.24),v(-0.5,0.0,-6.0),PI)
+    }
+}
+
+fn Visitors.leave(mut c: Visitors, bought: i32) {
+    let p = c.people[GUEST]
+    if p.who < 0 { return }
+    p.carry = bought
+    p.speed = std.f32.max(p.speed,1.8)
+    let side = if p.who == 7 { 0.24f32 } else { 0.1 }
+    let out = [v(side,0.0,-2.5),v(side,0.0,-6.2),v(-0.72,0.0,-8.6),v(-0.74,0.0,-9.8),v(-1.5,0.0,-10.08),v(-4.95,0.0,-10.08)]
+    p.go(out,-HALF)
+    // Whoever has not got that far yet turns round where they are.
+    while p.next+3 < p.stops && p.route[p.next].z > p.pos.z { p.next += 1 }
+    c.people[LEAVER] = p
+    c.people[GUEST] = Visitor {}
+}
+
+fn Visitors.arrive(mut c: Visitors, who: i32, door: bool, clerk: math.Vec3, level: f32, speed: f32) {
+    let to = at_counter(level)
+    let p = Visitor {}
+    let b = c.people[BROWSER]
+    if b.who == who {
+        // The person who was browsing has found something.
+        p = b
+        p.speed = speed
+        let i = if b.pos.z < -4.9 { v(0.72,0.0,-5.7) } else { v(std.f32.clamp(b.pos.x,-3.9,3.9),0.0,-3.1) }
+        p.go([i,v(0.5,0.0,-2.9),to],0.0)
+        c.people[BROWSER] = Visitor { wait: 14.0 }
+    } else if door {
+        p.start(who,[v(3.3,0.0,-10.08),v(1.2,0.0,-10.08),v(0.74,0.0,-9.5),v(0.72,0.0,-8.2),v(0.72,0.0,-4.0),to],0.0,speed)
+    } else if clerk.z < -3.2 && clerk.x > 0.0 {
+        p.start(who,[v(-2.1,0.0,-5.9),v(-0.5,0.0,-5.75),v(0.3,0.0,-4.7),v(0.3,0.0,-3.0),to],0.0,speed)
+    } else {
+        p.start(who,[v(2.1,0.0,-5.9),v(0.9,0.0,-5.7),v(0.72,0.0,-4.0),to],0.0,speed)
+    }
+    c.people[GUEST] = p
+}
+
+/// One more person looking along the shelves while the shop is open.
+fn Visitors.wander(mut c: Visitors, a: Ledger, on: bool, settled: bool, dt: f32) {
+    let p = c.people[BROWSER]
+    if !on {
+        if p.who >= 0 && !p.going { c.send_home(mut p) }
+        if p.who < 0 || p.there() { p = Visitor { wait: 9.0 } }
+        c.people[BROWSER] = p
+        return
+    }
+    if p.who < 0 {
+        p.wait -= dt
+        if p.wait <= 0.0 || settled {
+            let who = (a.day*5+c.tours*7+3)%12
+            for _ in 0..12u64 { if who == 7 || who == a.guest || who == a.last_guest || who == c.people[LEAVER].who { who = (who+5)%12 } }
+            let (spot,via,face) = browse(c.tours)
+            c.tours += 1
+            if settled { p = Visitor { who, pos: spot, face, speed: 1.25, wait: 9.0 }; p.walk.yaw = face }
+            else { p.start(who,[v(3.3,0.0,-10.08),v(1.2,0.0,-10.08),v(0.74,0.0,-9.5),v(0.74,0.0,-7.9),via,spot],face,1.45); p.wait = 11.0 }
+        }
+        c.people[BROWSER] = p
+        return
+    }
+    if p.there() {
+        if p.pos.z < DOOR_Z { p = Visitor { wait: 21.0 } }
+        else {
+            p.wait -= dt
+            if p.wait <= 0.0 {
+                p.speed = 1.25
+                p.wait = 8.0+(c.tours%4).to_f32()*2.7
+                let (_,back,_) = browse(c.tours-1)
+                let (spot,via,face) = browse(c.tours)
+                c.tours += 1
+                if c.tours%5 == 0 { c.send_home(mut p) } else { p.go([back,via,spot],face) }
+            }
+        }
+    }
+    c.people[BROWSER] = p
+}
+fn Visitors.send_home(c: Visitors, mut p: Visitor) {
+    let (_,back,_) = browse(c.tours+4)
+    p.speed = 1.6
+    p.going = true
+    p.go([back,v(0.1,0.0,if back.z < -5.0 { -6.4 } else { -4.2 }),v(-0.72,0.0,-8.6),v(-0.74,0.0,-9.8),v(-1.5,0.0,-10.08),v(-4.95,0.0,-10.08)],-HALF)
+}
+
+fn Visitors.step(mut c: Visitors, mut w: bxr.World, mut cast: Cast, s: Store, f: bxr.input.Frame, ctl: [f32], customer: i32, level: f32) {
+    let a = s.a
+    let flat = f.mode == bxr.abi.MODE_FLAT
+    let dt = if ctl[10] == 0.0 { std.f32.min(f.dt,0.05) } else { 0.0 }
+    let head = f.head.pos
+    let haunted = a.mode == M_NIGHTMARE
+    // Another campaign or another world: nobody walks, they are simply there.
+    let era = a.mode*10000+a.start_year
+    if era != c.era || a.realm != 0 {
+        c.era = era
+        c.visit = -2
+        c.bought = -1
+        for i in 0..3u64 { c.people[i] = Visitor {} }
+    }
+    let fresh = c.visit == -2
+    let visit = if customer < 0 { -1i32 } else { a.day*997+a.tonight-(if a.phase == P_RECEIPT { 1 } else { 0 }) }
+    if customer >= 0 && a.phase == P_RECEIPT { c.bought = if a.last_grade > 0 && a.last_total > 0 { a.last_title } else { -1 } }
+    if visit != c.visit || (customer >= 0 && c.people[GUEST].who != customer) {
+        let empty = c.visit < 0
+        if !fresh && !haunted { c.leave(c.bought) }
+        c.bought = -1
+        c.visit = visit
+        c.people[GUEST] = Visitor {}
+        if customer >= 0 {
+            if fresh || haunted { c.people[GUEST] = Visitor { who: customer, pos: at_counter(level) } }
+            else { c.arrive(customer,empty,head,level,if flat { 3.4 } else if a.mode == M_RUSH || a.mode == M_CHALLENGE { 3.3 } else { 2.05 }) }
+            if a.phase == P_RETURN && !flat { c.people[GUEST].carry = a.return_id }
+        }
+    }
+    let open = a.phase < P_CLOSED && a.realm == 0 && !haunted && a.mode != M_ASMR && a.mode != M_ARCADE && !(flat && ctl[18] > 0.5)
+    c.wander(a,open,fresh && open,dt)
+    for i in 0..3u64 { c.people[i].advance(head,dt) }
+    let guest = c.people[GUEST]
+    if guest.who >= 0 && guest.there() { c.people[GUEST].pos = at_counter(level) }
+    c.arrived = guest.who >= 0 && guest.left() < 0.4
+    if c.arrived { c.people[GUEST].carry = -1 }
+    if c.people[LEAVER].there() { c.people[LEAVER] = Visitor {} }
+
+    for i in 0..3u64 {
+        let p = c.people[i]
+        w.set_shown(c.shade[i],p.who >= 0)
+        w.set_shown(c.cases[i],p.who >= 0 && p.carry >= 0)
+        let ahead = v(std.f32.sin(p.walk.yaw),0.0,std.f32.cos(p.walk.yaw))
+        let look = head
+        if i == BROWSER && p.there() { look = p.pos.add(ahead.scale(0.9)).add(v(0.5*std.f32.sin(f.time*0.37),1.25+0.4*std.f32.sin(f.time*0.53),0.0)) }
+        else if i != GUEST || p.pos.distance(head) > 5.5 { look = p.pos.add(ahead.scale(3.0)).add(v(0.0,1.45,0.0)) }
+        let mood = if i != GUEST { 0i32 } else if a.phase==P_RECEIPT { if a.last_grade>0 { 1i32 } else { -1i32 } }
+            else if a.attempts>0 { -1i32 } else if a.phase==P_APPROVED { 1i32 } else { 0i32 }
+        let talking = i == GUEST && c.arrived && (ctl[14]>0.5 || a.guest_time<28)
+        cast.pose(mut w,p.who,p.pos,look,f.time,talking,mood,i,p.walk)
+        if p.who < 0 { continue }
+        place(mut w,c.shade[i],at(p.pos.x,0.012,p.pos.z,0.0,-HALF))
+        if i == GUEST { c.mouth = p.pos.add(v(0.0,cast.shoulder(p.who)+0.2,0.1)) }
+        if p.carry >= 0 {
+            // Tucked against the hip, moving with the arm that holds it.
+            let hold = bxr.input.Pose { pos: p.pos, rot: math.Quat.from_rotation_y(p.walk.yaw) }
+            let wide = if p.who == 7 { 0.5f32 } else { 0.24 }
+            let sway = 0.03*std.f32.sin(p.walk.stride)*p.walk.gait
+            place(mut w,c.cases[i],hold.compose(at(wide,cast.shoulder(p.who)*0.76,0.05+sway,HALF-0.18,0.0,0.12)))
+            w.set_param(c.covers[i],(p.carry%384).to_f32())
+        }
+    }
+    for d in 0..2u64 {
+        let x = if d == 0 { -0.72f32 } else { 0.72 }
+        let wanted = false
+        for p in c.people {
+            if p.who < 0 || (p.pos.x-x).abs() > 0.9 { continue }
+            let z = p.pos.z-DOOR_Z
+            if z > -0.5 && z < (if d == 0 { 2.1 } else { 0.9 }) { wanted = true }
+        }
+        if wanted && c.swing[d] < 0.02 { c.rings += 1 }
+        c.swing[d] = approach(c.swing[d],if wanted { 1.0 } else { 0.0 },dt*(if wanted { 6.0 } else { 2.6 }))
+        if c.swing[d] < 0.004 { c.swing[d] = 0.0 }
+        w.set_rot(c.doors[d],math.Quat.from_rotation_y((if d == 0 { -1.0f32 } else { 1.0 })*1.42*c.swing[d]))
+    }
+}
+
+fn point(mut data: [f32], n: u64, p: math.Vec3) {
+    data[n] = p.x
+    data[n+1] = p.y
+    data[n+2] = p.z
+}
+
+/// What the page needs for sound and touch, apart from the signals the rules use. 48 floats, all zero until the
+/// first frame. Counters only ever go up, so a missed frame never loses an event.
+@export("store_sense")
+pub fn store_sense(h: u64, mut data: [f32]) {
+    if data.len() != 48 { return }
+    let (lease,s) = open(h)
+    let g = s.game
+    data[0] = if g.visitors.arrived { 1.0 } else { 0.0 }
+    point(mut data,1,g.visitors.mouth)
+    for i in 0..3u64 {
+        let p = g.visitors.people[i]
+        data[4+i*4] = p.steps.to_f32()
+        point(mut data,5+i*4,p.pos)
+    }
+    data[16] = g.visitors.rings.to_f32()
+    data[17] = g.room.clunks.to_f32()
+    data[18] = g.room.clunk_z
+    data[19] = g.clerk.thuds.to_f32()
+    data[20] = g.clerk.thud
+    point(mut data,21,g.clerk.thud_at)
+    for i in 0..2u64 {
+        data[24+i] = g.clerk.knocks[i].to_f32()
+        data[26+i] = g.clerk.force[i]
+        point(mut data,28+i*3,g.clerk.fingers[i])
+        data[44+i] = (if g.clerk.grip[i] >= 0 { -1 } else if g.clerk.reach[i].near { g.clerk.reach[i].kind*1000+g.clerk.reach[i].arg } else { -1 }).to_f32()
+    }
+    let q = g.gaze
+    data[34] = q.x
+    data[35] = q.y
+    data[36] = q.z
+    data[37] = q.w
+    data[38] = g.room.glow
+    // The clerk's own feet, in metres walked with the thumbstick or for real.
+    data[39] = g.pace
+    close(move lease,move s)
+}

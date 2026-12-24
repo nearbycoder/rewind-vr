@@ -10,6 +10,7 @@ struct Game {
     loco: bxr.interact.Locomotion
     after: AfterHours = AfterHours {}
     cast: Cast
+    visitors: Visitors
     props: Props
     tools: Vec<Tools>
     clerk: Clerk
@@ -26,6 +27,9 @@ struct Game {
     signal: [f32; 24] = [0.0; 24]
     since: f32 = 1.0
     last: i32 = -1
+    gaze: math.Quat = math.Quat.IDENTITY
+    stood: math.Vec3 = math.Vec3.ZERO
+    pace: f32 = 0.0
 }
 
 fn setup(mut w: bxr.World) -> Game {
@@ -42,9 +46,10 @@ fn setup(mut w: bxr.World) -> Game {
     let tools = Vec<Tools>.new()
     for i in 0..2u64 { tools.push(Tools.new(mut w,kit,look,i==1)) }
     let pad = kit.image(mut w,kit.panel,bxr.input.Pose.IDENTITY,PAD_W,PAD_H)
-    let cast = Cast.new(mut w)
+    let cast = Cast.new(mut w,3)
+    let visitors = Visitors.new(mut w,kit)
     let clerk = Clerk.new(mut w,kit)
-    Game { cast, clerk, props, tools, pad, tracker: bxr.input.Tracker.new(), store: Store.blank(), room, loco }
+    Game { cast, visitors, clerk, props, tools, pad, tracker: bxr.input.Tracker.new(), store: Store.blank(), room, loco }
 }
 
 /// Where to stand to work with your own hands. The flat camera steps back to show more of the counter.
@@ -63,6 +68,11 @@ fn close_up(n: i32) -> bxr.input.Pose {
 fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
     g.tracker.update(f)
     if g.store.stock.is_empty() { return }
+    g.gaze = f.head.rot
+    let moved = v(f.head.pos.x-g.stood.x,0.0,f.head.pos.z-g.stood.z).length()
+    // Leaning is slower than this, and being moved to a station is faster.
+    if moved > f.dt*0.55 && moved < 0.4 { g.pace += moved }
+    g.stood = f.head.pos
     if g.controls[10] == 0.0 { g.store.tick(f.dt) }
     if g.last != g.store.note { g.since = 0.0; g.last = g.store.note }
     g.since += f.dt
@@ -83,13 +93,12 @@ fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
     g.loco.mute = [g.clerk.grip[0] >= 0, g.clerk.grip[1] >= 0]
     if g.controls[10] == 0.0 && !still && g.store.a.realm==0 { let _ = g.loco.step(mut w,g.tracker,f) }
     g.room.haunt(mut w,g.store.a,f)
+    // Putting the headset on is walking into a dark shop and finding the switch.
+    if !flat && !g.clerk.live && g.store.a.realm == 0 && g.store.a.phase < P_CLOSED { g.room.lights_on() }
     g.room.animate(mut w,g.store,f,g.controls,g.since)
     let account = g.store.a
     let customer = if account.phase >= P_CLOSED || account.realm != 0 || g.controls[18]>0.5 { -1i32 } else { account.guest }
-    let feet = v(-0.085,0.0,-1.35-std.f32.clamp(g.room.level,0.0,0.11))
-    let mood = if account.phase==P_RECEIPT { if account.last_grade>0 { 1i32 } else { -1i32 } }
-        else if account.attempts>0 { -1i32 } else if account.phase==P_APPROVED { 1i32 } else { 0i32 }
-    g.cast.pose(mut w,customer,feet,f.head.pos,f.time,g.controls[14]>0.5 || account.guest_time<28,mood)
+    g.visitors.step(mut w,mut g.cast,g.store,f,g.controls,customer,g.room.level)
     w.env.sky_top = v(0.81,0.75,1.10)
     g.after.step(mut w,g.room.kit,account.realm,f)
     if flat {
@@ -98,6 +107,7 @@ fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
         g.props.animate(mut w,g.store,f,g.controls,g.held,g.palm,g.hover)
         return
     }
+    g.clerk.here = g.visitors.arrived
     let board = g.controls[2] > 0.5 && g.controls[2] < 1.5
     g.point(mut w,f)
     g.clerk.step(mut w,g.store,mut g.room,g.tracker,f,g.controls,g.loco.busy,board)

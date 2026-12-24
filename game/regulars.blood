@@ -82,9 +82,11 @@ priv struct ActorModel {
 struct Cast {
     priv looks: [ActorLook; 9]
     priv models: Vec<ActorModel>
+    /// One wardrobe of `room` entities for each person who can be in the shop at once.
     priv slots: Vec<bxr.Entity>
-    priv active: i32 = -1
-    priv visible: u64 = 0
+    priv room: u64
+    priv active: [i32; 3] = [-1; 3]
+    priv visible: [u64; 3] = [0; 3]
 }
 
 priv fn actor_mm(x: i32, y: i32, z: i32) -> math.Vec3 {
@@ -151,7 +153,8 @@ priv fn ActorModel.hoop(mut m: ActorModel, tint: u32, x: i32, y: i32, z: i32,
     m.part(ACTOR_RING, tint, x, y, z, width, width, height, 0, yaw, 90)
 }
 
-fn Cast.new(mut w: bxr.World) -> Cast {
+/// `stages` is how many visits can be on screen together, up to three.
+fn Cast.new(mut w: bxr.World, stages: u64 = 1) -> Cast {
     let vinyl = w.material(bxr.Material {
         roughness: 0.74, color: math.Vec3.new(1.42, 1.31, 1.36)
         emissive: math.Vec3.new(0.009, 0.004, 0.006)
@@ -187,15 +190,15 @@ fn Cast.new(mut w: bxr.World) -> Cast {
         models.push(move model)
     }
     // Register every (mesh, material) group now, even those first used late in a shift.
-    let slots: Vec<bxr.Entity> = Vec.with_capacity(capacity)
-    for i in 0..capacity {
+    let slots: Vec<bxr.Entity> = Vec.with_capacity(capacity * stages)
+    for i in 0..capacity * stages {
         let look = looks[i % ACTOR_SHAPES]
         let e = w.spawn(look.mesh, look.mat, math.Vec3.ZERO)
         w.set_pickable(e, false)
         w.set_shown(e, false)
         slots.push(e)
     }
-    Cast { looks, models, slots }
+    Cast { looks, models, slots, room: capacity }
 }
 
 // The joints below are in world space. A joint can also scale the parts it carries, as
@@ -387,8 +390,21 @@ priv fn actor_head_scale(s: ActorStyle) -> math.Vec3 {
     math.Vec3.new(s.face_x.to_f32() / 390.0, s.face_y.to_f32() / 398.0, 1.0)
 }
 
-priv fn actor_pose(mut w: bxr.World, m: ActorModel, slots: [bxr.Entity], at: math.Vec3, eye: math.Vec3,
-    time: f32, talking: bool, joy: f32) {
+/// How someone is moving. `stride` grows by half a turn with every step and `gait` runs from standing to walking.
+@derive(Copy)
+struct Walk {
+    yaw: f32 = 0.0
+    stride: f32 = 0.0
+    gait: f32 = 0.0
+}
+
+priv fn actor_pose(mut w: bxr.World, m: ActorModel, slots: [bxr.Entity], floor: math.Vec3, gaze: math.Vec3,
+    time: f32, talking: bool, joy: f32, walk: Walk) {
+    // Everything below happens in the person's own space, where they stand at the origin and face +Z.
+    let heading = math.Quat.from_rotation_y(walk.yaw)
+    let at = math.Vec3.ZERO
+    let eye = heading.conjugate().mul_vec3(gaze.sub(floor))
+    let step = std.f32.sin(walk.stride)
     let id = m.id
     let s = m.style
     // Performance speed only affects posture and gestures, so the cadence of speech
@@ -419,8 +435,10 @@ priv fn actor_pose(mut w: bxr.World, m: ActorModel, slots: [bxr.Entity], at: mat
     joints[ACTOR_FEET] = ActorJoint { pos: at, rot: math.Quat.from_rotation_y(twist) }
     // Pull the near shoulder back a little when turning, keeping the cuffs clear of the counter.
     let set_back = 0.016 + 0.055 * twist.abs()
-    let offset = math.Vec3.new(0.012 * sway, height + 0.006 * breath + 0.006 * phrase, 0.008 * phrase - set_back)
-    let lean = math.Quat.from_euler(.Yxz, 0.034 * breath, 0.023 + 0.021 * phrase, -0.019 * sway)
+    let offset = math.Vec3.new(0.012 * sway, height + 0.006 * breath + 0.006 * phrase - 0.024 * walk.gait * step.abs(),
+        0.008 * phrase - set_back * (1.0 - walk.gait))
+    let lean = math.Quat.from_euler(.Yxz, 0.034 * breath - 0.075 * walk.gait * step, 0.023 + 0.021 * phrase + 0.045 * walk.gait,
+        -0.019 * sway + 0.018 * walk.gait * step)
     joints[ACTOR_COAT] = joints[ACTOR_FEET].child(offset, lean)
     // Aim the trousers from the planted shoes to the moving hem. Long coats cover
     // more of each leg, so the last visible part bends toward the lower hem.
@@ -439,51 +457,77 @@ priv fn actor_pose(mut w: bxr.World, m: ActorModel, slots: [bxr.Entity], at: mat
     let look = rot.conjugate().mul_vec3(eye.sub(head.pos).normalize_or_zero())
     actor_expression(mut joints, m, t, joy, word, look)
     actor_gesture(mut joints, id, s.width, t, phrase, joy)
+    // Legs swing from the hip in turn, and the one coming forward is carried clear of the floor.
+    let hip = math.Vec3.Y.scale(height * 0.62)
+    let swing = [ActorJoint {}; 2]
+    for side in 0..2u64 {
+        let d: f32 = if side == 0 { -1.0 } else { 1.0 }
+        let lift = std.f32.max(0.0, d * std.f32.cos(walk.stride)) * 0.075 * walk.gait
+        let turn = math.Quat.from_rotation_x(-d * step * 0.46 * walk.gait)
+        swing[side] = ActorJoint { pos: hip.sub(turn.mul_vec3(hip)).add(math.Vec3.Y.scale(lift)), rot: turn }
+    }
     for i in 0..m.pieces.len() {
         let p = m.pieces[i]
         let joint = joints[p.bone]
         let e = slots[i]
-        w.set_pos(e, joint.pos.add(joint.rot.mul_vec3(p.pos.mul(joint.scale))))
-        w.set_rot(e, joint.rot.mul(p.rot))
+        let pos = joint.pos.add(joint.rot.mul_vec3(p.pos.mul(joint.scale)))
+        let rot = joint.rot.mul(p.rot)
+        if walk.gait > 0.0 && (p.bone == ACTOR_FEET || p.bone == ACTOR_LEGS) && p.pos.x.abs() > 0.02 {
+            let leg = swing[if p.pos.x < 0.0 { 0 } else { 1 }]
+            pos = leg.pos.add(leg.rot.mul_vec3(pos))
+            rot = leg.rot.mul(rot)
+        }
+        w.set_pos(e, floor.add(heading.mul_vec3(pos)))
+        w.set_rot(e, heading.mul(rot))
         w.set_scale(e, joint.scale.mul(p.size))
     }
 }
 
-priv fn actor_dress(mut w: bxr.World, c: Cast, m: ActorModel, start: u64) -> u64 {
+priv fn actor_dress(mut w: bxr.World, c: Cast, m: ActorModel, start: u64, stage: u64) -> u64 {
     for i in 0..m.pieces.len() {
         let p = m.pieces[i]
         let look = c.looks[p.shape]
-        let e = c.slots[start + i]
+        let e = c.slots[stage * c.room + start + i]
         w.set_look(e, look.mesh, look.mat)
         w.set_color(e, p.color)
         w.set_param(e, p.radius)
-        if start + i >= c.visible { w.set_shown(e, true) }
+        if start + i >= c.visible[stage] { w.set_shown(e, true) }
     }
     start + m.pieces.len()
 }
 
 /// Selects a customer or hides the cast for an empty counter. Floor position is in metres.
 /// The customer's front is +Z. Time is absolute seconds, mood is -1, 0 or +1.
-fn Cast.pose(mut c: Cast, mut w: bxr.World, who: i32, at: math.Vec3, eye: math.Vec3, time: f32, talking: bool, mood: i32) {
+fn Cast.pose(mut c: Cast, mut w: bxr.World, who: i32, at: math.Vec3, eye: math.Vec3, time: f32, talking: bool, mood: i32,
+    stage: u64 = 0, walk: Walk = Walk {}) {
     let selected: i32 = if who >= 0 && who < 12 { who } else { -1 }
-    if selected != c.active {
+    let base = stage * c.room
+    if selected != c.active[stage] {
         let n: u64 = 0
-        if selected >= 0 { n = actor_dress(mut w, c, c.models[selected.to_u64()], 0) }
-        if selected == 7 { n = actor_dress(mut w, c, c.models[ACTOR_PARTNER.to_u64()], n) }
-        for i in n..c.visible { w.set_shown(c.slots[i], false) }
-        c.visible = n
-        c.active = selected
+        if selected >= 0 { n = actor_dress(mut w, c, c.models[selected.to_u64()], 0, stage) }
+        if selected == 7 { n = actor_dress(mut w, c, c.models[ACTOR_PARTNER.to_u64()], n, stage) }
+        for i in n..c.visible[stage] { w.set_shown(c.slots[base + i], false) }
+        c.visible[stage] = n
+        c.active[stage] = selected
     }
     if selected < 0 { return }
     let joy = std.f32.clamp(mood.to_f32(), -1.0, 1.0)
-    let gap = if selected == 7 { math.Vec3.X.scale(0.27) } else { math.Vec3.ZERO }
+    let gap = if selected == 7 { math.Quat.from_rotation_y(walk.yaw).mul_vec3(math.Vec3.X.scale(0.27)) } else { math.Vec3.ZERO }
     let i = selected.to_u64()
-    let first = c.models[i].pieces.len()
-    actor_pose(mut w, c.models[i], c.slots.view_of()[0..first], at.sub(gap), eye, time, talking, joy)
+    let first = base + c.models[i].pieces.len()
+    actor_pose(mut w, c.models[i], c.slots.view_of()[base..first], at.sub(gap), eye, time, talking, joy, walk)
     if selected == 7 {
-        actor_pose(mut w, c.models[ACTOR_PARTNER.to_u64()], c.slots.view_of()[first..c.visible],
-            at.add(gap), eye, time, talking, joy)
+        // Never quite in step with each other.
+        let other = Walk { yaw: walk.yaw, stride: walk.stride + 0.9, gait: walk.gait }
+        actor_pose(mut w, c.models[ACTOR_PARTNER.to_u64()], c.slots.view_of()[first..base + c.visible[stage]],
+            at.add(gap), eye, time, talking, joy, other)
     }
+}
+
+/// How tall someone stands to the top of the shoulder, in metres.
+fn Cast.shoulder(c: Cast, who: i32) -> f32 {
+    if who < 0 || who >= 12 { return 1.2 }
+    c.models[who.to_u64()].style.shoulder.to_f32() * 0.001
 }
 
 /// Wardrobe order follows the customer IDs, with a separate design for the second partner.
@@ -1398,7 +1442,7 @@ test "regulars share a fixed pool and stay inside the unculled XR budget" {
             assert out[bxr.abi.OUT_DRAWS] <= 12 && out[bxr.abi.OUT_TRIANGLES] <= 35000
             assert out[bxr.abi.OUT_CULLED] == 0 && out[bxr.abi.OUT_EVENTS] == 0
             let visible = out[bxr.abi.OUT_INSTANCES].to_u64()
-            assert visible == c.visible
+            assert visible == c.visible[0]
             if id < 0 || id >= 12 { assert visible == 0 } else {
                 assert visible >= c.models[id.to_u64()].pieces.len()
                 if id == 7 { assert visible == c.models[7].pieces.len() + c.models[12].pieces.len() }
@@ -1421,7 +1465,7 @@ test "regulars follow the supplied floor anchor and leave no partner behind" {
     let positions: Vec<math.Vec3> = []
     for e in c.slots { positions.push(w.pos(e)) }
     c.pose(mut w, 7, at.add(shift), eye.add(shift), 1.4, true, 0)
-    for i in 0..c.visible {
+    for i in 0..c.visible[0] {
         assert w.pos(c.slots[i]).distance(positions[i].add(shift)) < 0.0001
     }
     c.pose(mut w, 0, at, eye, 1.4, false, 0)
@@ -1469,4 +1513,27 @@ test "regulars blink, change expression and take turns speaking" {
             assert (w.scale(mouth).y - resting).abs() < 0.0001
         }
     }
+}
+
+test "regulars on different stages walk without disturbing each other" {
+    let w = bxr.World.new()
+    let c = Cast.new(mut w, 3)
+    let at = actor_mm(-100, 0, -1350)
+    let eye = actor_mm(0, 1540, 500)
+    c.pose(mut w, 7, at, eye, 1.4, false, 0)
+    let positions: Vec<math.Vec3> = []
+    for i in 0..c.visible[0] { positions.push(w.pos(c.slots[i])) }
+    let before = std.perf.heap_allocs()
+    for i in 0..40u64 {
+        let k = i.to_f32() * 0.17
+        c.pose(mut w, 3, at.sub(math.Vec3.Z.scale(k)), eye, 1.4 + k, false, 0, 1, Walk { yaw: std.f32.PI, stride: k * 5.0, gait: 1.0 })
+        c.pose(mut w, 11, at.add(math.Vec3.X.scale(2.0)), eye, 1.4 + k, false, 0, 2, Walk { yaw: k })
+        // Nobody's shoes go through the floor by more than a sole.
+        for j in 0..c.visible[1] { assert w.pos(c.slots[c.room + j]).y > 0.0 }
+    }
+    assert std.perf.heap_allocs() == before
+    for i in 0..c.visible[0] { assert w.pos(c.slots[i]).distance(positions[i]) < 0.0001 }
+    c.pose(mut w, -1, at, eye, 2.0, false, 0, 1)
+    for j in 0..c.room { assert !w.shown(c.slots[c.room + j]) }
+    assert w.shown(c.slots[0]) && w.shown(c.slots[c.room * 2])
 }

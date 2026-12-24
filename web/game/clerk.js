@@ -41,7 +41,7 @@ function take(g,id,quiet=true){
 
 function twice(g,key,ask,run){
   if(g.confirm?.key===key&&g.host.time<g.confirm.until){g.confirm=null;run();return}
-  g.confirm={key,until:g.host.time+5}
+  g.confirm={key,until:g.host.time+8}
   g.toast(ask,true)
 }
 
@@ -114,7 +114,7 @@ export function perform(g,sig){
   const pulse=(power,ms)=>g.host.haptic(power,ms,hand)
   g.mix.unlock()
   switch(deed){
-    case D.CUE:g.mix.play(sounds[x],x===C.PUTDOWN?.6:.72);pulse(x===C.PUTDOWN?.2:.35,18);break
+    case D.CUE:g.mix.play(sounds[x],x===C.PUTDOWN?.45:.72);pulse(x===C.PUTDOWN?.2:.35,18);break
     case D.TICK:g.mix.play('click',.16);pulse(.3,9);break
     case D.TAKE:
       g.mix.play('pickup',.8);pulse(.42,24)

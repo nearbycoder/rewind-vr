@@ -79,6 +79,13 @@ struct Room {
     dino_zone: u64 = 0
     stage: i32 = 0
     omens: i32 = 0
+    /// Which rows of ceiling lights are on, and how often a ballast has struck.
+    rows: [bool; 4] = [true; 4]
+    dawn: f32 = 60.0
+    clunks: i32 = 0
+    clunk_z: f32 = 0.0
+    glow: f32 = 1.0
+    was_open: bool = true
     omen_seed: i32 = 17
     next_omen: f32 = 0.0
 }
@@ -176,21 +183,20 @@ fn Room.storefront(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion
     Room.wall(mut l,v(0.0,1.8,-9.72),v(12.0,3.6,0.13))
     r.outside = k.image(mut w,k.street,at(0.0,1.94,-10.41),15.0,5.45)
     let _ = k.box(mut w,at(0.0,3.28,-9.72),v(12.1,0.84,0.24),INK)
-    let _ = k.box(mut w,at(0.0,0.085,-9.72),v(12.1,0.17,0.19),DARK)
+    for side in [-1.0f32,1.0] { let _ = k.box(mut w,at(side*3.77,0.085,-9.72),v(4.56,0.17,0.19),DARK) }
+    let _ = k.box(mut w,at(0.0,0.012,-9.72),v(3.0,0.024,0.19),SILVER)
     let _ = k.box(mut w,at(0.0,-0.06,-10.1),v(12.1,0.12,0.8),BLACK)
     for i in 0..9u64 {
+        // The front door hangs where the middle post would be. See `Visitors`.
+        if i == 4 { continue }
         let x = -5.96 + i.to_f32()*1.49
         let _ = k.box(mut w,at(x,1.5,-9.63),v(0.077,3.0,0.13),DARK)
         let _ = k.box(mut w,at(x+0.03,1.5,-9.564),v(0.012,3.0,0.014),0x5b6f96)
     }
     let _ = k.box(mut w,at(0.0,2.46,-9.63),v(12.0,0.072,0.13),DARK)
-    let _ = k.box(mut w,at(0.0,1.04,-9.63),v(12.0,0.065,0.13),NAVY)
+    for side in [-1.0f32,1.0] { let _ = k.box(mut w,at(side*3.745,1.04,-9.63),v(4.51,0.065,0.13),NAVY) }
     let _ = k.lit(mut w,at(0.0,2.92,-9.53),v(12.0,0.04,0.03),PINK)
     r.marquee = k.image(mut w,k.signs,at(0.0,3.29,-9.58),3.15,0.65,0)
-    for x in [-0.17f32,0.17] {
-        let _ = k.tube(mut w,at(x,1.09,-9.51),0.044,0.48,CREAM)
-        let _ = k.box(mut w,at(x,1.09,-9.55),v(0.032,0.04,0.11),SILVER)
-    }
     let _ = k.image(mut w,k.decals,at(2.3,1.97,-9.53),1.23,1.23,0)
     r.lights.push(k.bloom(mut w,at(2.3,1.97,-9.49),2.2,1.5,PINK,0.26))
     let _ = k.image(mut w,k.decals,at(-2.35,1.5,-9.54),0.94,0.94,2)

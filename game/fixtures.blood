@@ -84,7 +84,7 @@ fn picture(mut w: bxr.World, tex: u32, columns: f32 = 1.0, rows: f32 = 1.0, alph
     let flags = if alpha { bxr.abi.MATF_BLEND | bxr.abi.MATF_NO_DEPTH_WRITE } else { 0u32 }
     w.material(bxr.Material {
         shade: bxr.abi.SHADE_UNLIT, texture: tex, flags
-        params: math.Vec4.new(1.0, columns, rows, if repeat { 43.0 } else if tex==2 || tex==3 || tex==4 || tex==12 || tex==16 || tex==17 { 44.0 } else { 42.0 })
+        params: math.Vec4.new(1.0, columns, rows, if repeat { 43.0 } else if tex==2 || tex==3 || tex==4 || tex==12 || tex==16 || tex==17 { 44.0 } else if tex==7 || tex==8 || tex==9 || tex==11 { 45.0 } else { 42.0 })
     })
 }
 fn Kit.new(mut w: bxr.World) -> Kit {

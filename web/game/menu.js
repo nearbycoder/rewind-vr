@@ -162,7 +162,7 @@ export function menu(g) {
         button('Recenter',()=>{g.host.calibrated=false;g.travel(g.host.station)},'Back to your station, facing it'),
         button('Sound level',()=>g.set('volume',p.volume>=.99?0:Math.min(1,p.volume+.2)),Math.round(p.volume*100)+'% · cycle'),
         button('Rain & thunder',()=>g.set('rain',p.rain>=.99?0:Math.min(1,p.rain+.2)),Math.round(p.rain*100)+'% · cycle'),
-        toggle(g,'hints','Object labels'),toggle(g,'large','Large text'),toggle(g,'quality','Flat resolution','',['Economy','Auto','High'])
+        toggle(g,'voices','Customer voices'),toggle(g,'hints','Object labels'),toggle(g,'large','Large text'),toggle(g,'quality','Flat resolution','',['Economy','Auto','High'])
       ],'PREFERENCES')
     }
     case 'fit': {

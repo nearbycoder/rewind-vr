@@ -120,6 +120,36 @@ fn glide(mut w: bxr.World, e: bxr.Entity, p: bxr.input.Pose, t: f32) {
     w.set_rot(e,w.rot(e).slerp(p.rot,x))
 }
 
+/// The first lights in the list are the ceiling banks: four columns of four rows, three entities each.
+const BANK_LIGHTS: u64 = 48
+
+/// Someone has just thrown the switch by the door.
+fn Room.lights_on(mut r: Room) { r.dawn = 0.0 }
+
+/// In a headset the shop is half dark until the sign is turned, then the tubes strike one row after another from
+/// the street to the counter. Returns how bright that leaves the room.
+fn Room.lamps(mut r: Room, mut w: bxr.World, lit: bool, open: bool, flat: bool, dt: f32) -> f32 {
+    if open && !r.was_open && !flat { r.lights_on() }
+    r.was_open = open
+    r.dawn += dt
+    let on = 0u64
+    for row in 0..4u64 {
+        let start = 0.45+(3-row).to_f32()*0.36
+        let age = r.dawn-start
+        let steady = flat || (if open { age > 0.0 } else { row < 2 })
+        if steady && lit { on += 1 }
+        // A cold tube catches, drops out and catches again.
+        let shine = lit && steady && (flat || !open || age > 0.34 || (age*23.0).to_i32()%3 != 1)
+        if steady && lit && open && !flat && age < dt+0.0001 { r.clunks += 1; r.clunk_z = 1.45-row.to_f32()*3.0 }
+        if shine == r.rows[row] { continue }
+        r.rows[row] = shine
+        for col in 0..4u64 { for j in 0..3u64 { w.set_shown(r.lights[(col*4+row)*3+j],shine) } }
+    }
+    let want = if flat { 1.0f32 } else { 0.3+0.175*on.to_f32() }
+    r.glow = if flat { 1.0 } else { approach(r.glow,want,dt*11.0) }
+    r.glow
+}
+
 fn Room.animate(mut r: Room, mut w: bxr.World, s: Store, f: bxr.input.Frame, controls: [f32], age: f32) {
     let a = s.a
     let dt = f.dt
@@ -133,7 +163,7 @@ fn Room.animate(mut r: Room, mut w: bxr.World, s: Store, f: bxr.input.Frame, con
         let tint = [GOLD,PINK,0xff7431u32,TEAL,CREAM][limit(a.theme,0,4).to_u64()]
         for e in r.paint { w.set_color(e,ink(tone(a.theme))) }
         for e in r.accents { w.set_color(e,ink(tint)); w.set_shown(e,lit) }
-        for e in r.lights { w.set_shown(e,lit) }
+        for i in BANK_LIGHTS..r.lights.len() { w.set_shown(r.lights[i],lit) }
         for e in r.holiday {
             w.set_shown(e,a.theme==2 || a.theme==4)
             w.set_param(e,if a.theme==4 { 9.0 } else { 6.0 })
@@ -143,7 +173,8 @@ fn Room.animate(mut r: Room, mut w: bxr.World, s: Store, f: bxr.input.Frame, con
     }
     let eerie = a.mode == M_NIGHTMARE
     let night = a.mode == M_MIDNIGHT || eerie || a.theme==1
-    w.env.exposure = if !lit { 0.19 } else if night { 0.64 } else { 1.08 }
+    let banks = r.lamps(mut w,lit,a.phase < P_CLOSED || a.phase == P_FINISHED,f.mode == bxr.abi.MODE_FLAT,dt)
+    w.env.exposure = if !lit { 0.19 } else { (if night { 0.64 } else { 1.08 })*banks }
     w.env.sun_color = if !lit { v(0.13,0.19,0.58) } else if night { v(0.81,0.59,1.47) } else { v(1.97,1.66,1.3) }
     let desk = std.f32.clamp(controls[0],-0.21,0.19)
     if desk != r.level { w.set_pos(r.counter,v(0.0,desk,0.0)); r.level = desk }

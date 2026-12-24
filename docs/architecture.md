@@ -39,6 +39,16 @@ The ledger is a flat list of 32-bit integers. [content/contract.js](../content/c
 - `notepad`, `speech` and `label` in `clerk.js` write the notepad, the customer’s bubble and the line above the hand.
 - [tests/e2e/hands.mjs](../tests/e2e/hands.mjs) moves emulated hands in metres, with an arm’s-length limit, and fails if a menu opens during the job.
 
+## People, light and sound
+
+[game/visitors.blood](../game/visitors.blood) walks customers in from the street or out of the aisles, stands them at the counter and sees them out. One more person browses the shelves. The ledger still decides who is next. In a headset, nothing is laid on the counter until the customer gets there. The flat game never waits for them.
+
+- Routes are short lists of points in `arrive`, `leave` and `browse`. If you move a rack, check them.
+- `Room.lamps` in [game/motion.blood](../game/motion.blood) strikes the ceiling tubes row by row when the shop opens. The shader mirrors the same tubes in anything glossy, from their fixed grid in `tubes()` in [shaders.js](../vendor/blood-xr/host/gl/shaders.js). If you move the lights, move the grid.
+- Hands and held things rest on the counter and the office desk instead of passing through. `surface` in `clerk.blood` knows only those two tops.
+- `store_sense` reports what can be heard and felt: footsteps, door bells, landings, knocks, lights. [web/game/senses.js](../web/game/senses.js) turns it into sound and haptics. Counters only go up, so a slow frame loses nothing.
+- [web/engine/sound.js](../web/engine/sound.js) plays each cue from its place in the shop with a small room echo. Voices, footsteps and knocks are synthesized. A new machine needs a line in `spots`.
+
 ## Keeping it fast
 
 Objects share a few meshes and materials and are drawn as instances. All shelf covers come from one atlas. Screens in the store redraw at reduced rates and only when they are nearby or in use. The security monitor draws a floor plan from positions, so it never renders the room twice. A headset session asks for 90 Hz and lowers its resolution when it can’t keep up.
@@ -52,6 +62,7 @@ Objects share a few meshes and materials and are drawn as instances. All shelf c
 | `npm run test:blood` | Rules, scene limits and property tests inside Blood |
 | `npm test` | The compiled game played through full careers, plus content, covers, previews, arcade games and sound |
 | `npm run test:e2e` | The production build in Chrome with mouse, touch and emulated Quest 3 and Android XR headsets |
+| `SLOW=1 CI=1 npm run test:e2e` | The same without a graphics card, at the few frames a second a shared build machine manages |
 | `npm run test:native` | The native build matching WebAssembly frame by frame, and Android linking when an NDK is set |
 
 Every push to `main` runs all four and publishes the site only if they pass. See [native builds](native.md) for what remains before an installable headset app.

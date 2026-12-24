@@ -16,6 +16,8 @@ Both positions are in world metres. The resting direction is +Z. Supply the play
 
 At the standard desk height, use the floor anchor in the example. When the desk rises, place the customer slightly farther back to keep sleeves and fingertips clear. For the shop's vertical desk offset in metres, use `-1.35 - std.f32.clamp(desk, 0.0, 0.11)` as the anchor's Z coordinate. Leave Y on the floor.
 
+`Cast.new(mut w, 3)` makes room for three visits at once. Pass a stage from 0 to 2 as the next argument to `pose`, then a `Walk` with a heading, a stride that grows by π with each step, and a gait from 0 (standing) to 1. [visitors.blood](../game/visitors.blood) does this for the shop.
+
 The hands, cards and tapes are costume pieces. They never intercept selection rays, modify stock or trigger gameplay. The caller owns the customer interaction zone, dialogue and timing. Speech animates the mouth, brows, nods and gestures. The couple takes turns talking and looking at each other.
 
 ## Who turns up
@@ -39,9 +41,9 @@ The numbers below come from an isolated Blood XR frame with all parts in view. D
 
 ## Implementation notes
 
-- `Cast.new` builds nine static primitive meshes, three opaque materials and a pool of 205 unpickable world entities. Packed per-instance color lets different outfits share draws. The module leaves the world's lighting, rig and other objects alone and loads no textures or audio.
+- `Cast.new` builds nine static primitive meshes, three opaque materials and a pool of 205 unpickable world entities for each stage. Packed per-instance color lets different outfits share draws. The module leaves the world's lighting, rig and other objects alone and loads no textures or audio.
 - `actor_style` holds each palette and proportions. The construction helpers use millimetres, RGB hex colors and degrees in roll, yaw, pitch order. `anchor` selects a joint and an optional local transform for subsequent parts.
-- `actor_pose` evaluates joint transforms on the stack. The shoes stay planted while the trousers follow the moving jacket hem. Each arm bends toward its hand target. A two-handed prop and its grip points use one transform so they stay together as the object tips.
+- `actor_pose` evaluates joint transforms on the stack. Standing, the shoes stay planted while the trousers follow the moving jacket hem. Walking, both legs swing from the hip and the leading foot lifts. Each arm bends toward its hand target. A two-handed prop and its grip points use one transform so they stay together as the object tips.
 - `actor_expression` handles gaze, blinks, brows and speech. The eyes use layered painted ovals with a dark lash that remains when the lids close. The second partner has internal model index 12. Customer 7 places the two floor anchors 0.27 m to either side of the supplied position.
 - Only a change of customer reassigns meshes, tints and visibility. The regular pose path updates positions, rotations and scales in the existing pool.
 

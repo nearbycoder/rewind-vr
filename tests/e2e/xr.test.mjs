@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { session } from './session.mjs'
-import { clockIn,caseOf,carry,squeeze,spot,push,serve,open,takeOut,mend,rewind,pack,walk,step,letGo,noMenus,reach,tapPC,grab,thing,fetchFar,scanner,patience } from './hands.mjs'
+import { clockIn,caseOf,carry,squeeze,spot,push,serve,open,arrival,takeOut,mend,rewind,pack,walk,step,letGo,noMenus,reach,tapPC,grab,thing,fetchFar,scanner,patience } from './hands.mjs'
 import { Phase as P,Hand as H,Status as S,Spot as Z,Key as K,Item as I,Action as A } from '../../content/contract.js'
 import { game,visit } from '../play.mjs'
 import { IN_VIEW_COUNT } from '../../vendor/blood-xr/host/abi.js'
@@ -106,8 +106,18 @@ test('WebXR • the office PC, clipboard, bell, sign and arcade cabinet are thin
   assert.equal(await page.evaluate(()=>shift.panel?.id),'orders','a fingertip on the glass works the PC')
   await page.evaluate(()=>shift.host.go(8))
   await frames(8)
+  const heard=()=>page.evaluate(()=>({bells:shift.host.sense[16],lights:shift.host.sense[17],steps:shift.host.sense[4]}))
+  await wait(page,()=>shift.host.sense[8]===0)
+  const quiet=await heard()
   await push(ctx,'right',Z.BUTTON,K.SIGN)
   await wait(page,p=>shift.s.a.phase!==p,P.CLOSED)
+  // The first customer of the night comes in off the street once the lights are up.
+  assert.equal(await page.evaluate(()=>shift.host.sense[0]),0,'nobody is at the counter yet')
+  await arrival(ctx)
+  const night=await heard()
+  assert.equal(night.lights-quiet.lights,4,'four rows of lights struck, one after another')
+  assert.ok(night.bells>quiet.bells,'the bells rang on the front door')
+  assert.ok(night.steps>8,'and somebody walked to the counter')
 })
 
 test('WebXR • the shop fits tall, short and seated clerks, and arms can be lengthened',async t=>{
@@ -157,6 +167,8 @@ function shiftWith(wanted){
 }
 const arrive=async(ctx,save)=>{
   assert.ok(await ctx.page.evaluate(save=>{const ok=shift.s.restore(save);shift.setScene();return ok},save))
+  await ctx.frames(3)
+  await arrival(ctx)
   await ctx.frames(20)
 }
 

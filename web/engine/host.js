@@ -23,6 +23,8 @@ export class Host {
     this.view=view
     this.controls=new Float32Array(24)
     this.signal=new Float32Array(24)
+    // What can be heard and felt. See `store_sense` in game/visitors.blood.
+    this.sense=new Float32Array(48)
     this.controls.fill(-1,7,10)
     this.controls[1]=1
     this.last=0
@@ -49,6 +51,7 @@ export class Host {
     this.store=store.start(campaign,options)
     const x=this.x=store.x
     this.bridge=x.e.blood_alloc(24*4,16)>>>0
+    this.senses=x.e.blood_alloc(48*4,16)>>>0
     this.inputs=new Float32Array(x.e.memory.buffer,this.bridge,24)
     this.flat=createFlatControls(this.canvas,{
       position:[0,1.57,0],lookAt:[0,1.27,-1],carried:true,move:'stick',fov:1.1
@@ -162,6 +165,8 @@ export class Host {
       x.e.store_signal(x.h,this.bridge,24)
       if(this.inputs.buffer!==x.e.memory.buffer)this.inputs=new Float32Array(x.e.memory.buffer,this.bridge,24)
       this.signal.set(this.inputs)
+      x.e.store_sense(x.h,this.senses,48)
+      this.sense.set(new Float32Array(x.e.memory.buffer,this.senses,48))
       x.sync(renderer)
       const changed=this.store.sync()
       this.view.frame?.(this,dt,changed)

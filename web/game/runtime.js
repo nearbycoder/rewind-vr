@@ -7,6 +7,7 @@ import { physical,tag } from './physical.js'
 import { canvas } from './electronics.js'
 import { perform } from './clerk.js'
 import { Notes } from './notes.js'
+import { Senses } from './senses.js'
 
 export class Runtime extends Shift {
   track(cue,sound=true){
@@ -17,6 +18,7 @@ export class Runtime extends Shift {
       player.src='sounds/'+cue+'.mp3'
       player.volume=this.settings.volume*.61
       player.onended=()=>{this.cd='';this.refresh()}
+      this.mix.route(player,[3.43,1.14,2.9])
       player.play().catch(()=>{this.cd=''})
     }else if(sound)this.mix.play('eject')
     if(sound)this.refresh()
@@ -200,6 +202,8 @@ export class Runtime extends Shift {
     if(this.message && h.time>this.messageUntil){this.message='';this.ui.notify(this)}
     if(!this.tour)this.book.update(dt,changed && (a.mode===M.RUSH||a.motor||a.playing||a.watched))
     this.mix.frame(dt,a)
+    this.senses??=new Senses()
+    this.senses.frame(this,dt)
     const z=h.signal[0]|0,arg=h.signal[1]|0,edge=h.signal[2]|0
     if(h.xr){
       if(!this.clipboard){

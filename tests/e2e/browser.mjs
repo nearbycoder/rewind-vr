@@ -13,7 +13,9 @@ export async function launch(options={}) {
     '/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'
   ].find(p=>existsSync(p))
   const browser = await chromium.launch({executablePath,headless:true,args:[
-    '--enable-webgl','--enable-unsafe-swiftshader','--disable-dev-shm-usage',...(options.args??[])
+    '--enable-webgl','--enable-unsafe-swiftshader','--disable-dev-shm-usage',
+    // SLOW=1 draws without a graphics card, the way a shared build machine does.
+    ...(process.env.SLOW?['--use-angle=swiftshader']:[]),...(options.args??[])
   ]}).catch(e=>{http.close();throw e})
   const page=await browser.newPage({viewport:{width:1440,height:900},...options.page})
   const errors=[]

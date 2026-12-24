@@ -167,6 +167,7 @@ export class Shift {
     h.resize()
     document.body.classList.toggle('large',p.large)
     this.mix.set(p.volume,p.rain)
+    this.mix.talk=p.voices
   }
   // The host has measured the player. Runs inside a frame, before the shop is placed around them.
   fitted(metres){
