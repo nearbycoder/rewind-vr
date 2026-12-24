@@ -1,5 +1,5 @@
 import { writeFileSync, readFileSync } from 'node:fs'
-import { fields, groups, patrons, upgradePrices, upgradeYears, forSale, wholesale, schemaVersion } from '../content/contract.js'
+import { fields, groups, patrons, giftAt, upgradePrices, upgradeYears, forSale, wholesale, schemaVersion } from '../content/contract.js'
 
 import { cursed } from '../content/nightmare.js'
 import { catalog } from '../content/catalog.mjs'
@@ -10,7 +10,7 @@ for (const [prefix, group] of Object.entries(groups)) {
   for (const [key,val] of Object.entries(group)) lines.push(`const ${prefix}_${key}: i32 = ${val}`)
   lines.push('')
 }
-lines.push(`const SEED_INDEX: u64 = ${fields.Ledger.indexOf('seed')}`,`const PATRONS: u64 = ${patrons}`,`const VERSION: i32 = ${schemaVersion}`)
+lines.push(`const SEED_INDEX: u64 = ${fields.Ledger.indexOf('seed')}`,`const PATRONS: u64 = ${patrons}`,`const GIFT: i32 = ${giftAt}`,`const VERSION: i32 = ${schemaVersion}`)
 for (const [name, numbers] of Object.entries({ CURSED:cursed.map(t=>t.id), ANSWERS:cursed.map(t=>t.answer), COSTS:upgradePrices, YEARS:upgradeYears, RETAIL:forSale, WHOLESALE:wholesale })) {
   lines.push(`const ${name}: [i32; ${numbers.length}] = [${numbers.join(', ')}]`)
 }

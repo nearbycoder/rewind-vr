@@ -18,8 +18,10 @@ struct Props {
     label: bxr.Entity
     tape_label: bxr.Entity
     angle: f32 = 0.0
+    swinging: f32 = 0.0
     turn: f32 = 0.0
     known: i32 = -1
+    hum: f32 = 0.0
 }
 
 fn Props.new(mut w: bxr.World, k: Kit) -> Props {
@@ -182,7 +184,15 @@ fn Props.animate(mut p: Props, mut w: bxr.World, s: Store, f: bxr.input.Frame, c
 }
 
 fn Props.swing(mut p: Props, mut w: bxr.World, opened: bool, dt: f32) {
-    p.angle = approach(p.angle,if opened { -2.91 } else { 0.0 },dt*19.0)
+    // A stiff plastic hinge: it whips round, overshoots a touch, and taps when it shuts.
+    let goal = if opened { -2.88f32 } else { 0.0 }
+    let part = std.f32.min(dt,0.1)*0.25
+    for _ in 0..4u64 {
+        p.swinging += ((goal-p.angle)*310.0-p.swinging*21.0)*part
+        p.angle += p.swinging*part
+        if p.angle > 0.0 { p.angle = 0.0; p.swinging = -0.22*p.swinging }
+        if p.angle < -3.05 { p.angle = -3.05; p.swinging = -0.3*p.swinging }
+    }
     w.set_rot(p.hinge,math.Quat.from_rotation_y(p.angle))
 }
 
@@ -194,7 +204,8 @@ fn Props.wind(mut p: Props, mut w: bxr.World, a: Ledger, t: Tape, dt: f32) {
         let roll = if i==0 { 1.0-ratio } else { ratio }
         let size = 0.035 + 0.036*std.f32.sqrt(roll)
         w.set_scale(p.winds[i],v(size,0.001,size))
-        p.turn += if a.motor==1 { -dt*9.0 } else if a.playing==1 { dt*0.9 } else { 0.0 }
+        // The emptier the reel, the faster it has to spin.
+        p.turn += if a.motor==1 { -dt*(9.0+26.0*(if i==0 { ratio } else { 1.0-ratio })) } else if a.playing==1 { dt*0.9 } else { 0.0 }
         w.set_rot(p.spools[i],math.Quat.from_rotation_z(p.turn))
     }
 }
@@ -223,6 +234,9 @@ fn Props.follow(mut p: Props, mut w: bxr.World, s: Store, base: bxr.input.Pose, 
     w.set_shown(p.cart,t.format == F_GAME)
     w.set_shown(p.disc,t.format == F_DVD && a.hand != H_PLAYER)
     let e = if t.format == F_VHS { p.tape } else if t.format == F_GAME { p.cart } else { p.disc }
-    place(mut w,e,media)
+    // The motor shakes what it is winding.
+    let hum = if a.motor != 0 && a.hand == H_REWINDER { 0.0009f32 } else { 0.0 }
+    p.hum = 1.0-p.hum
+    place(mut w,e,local(media,hum*(p.hum-0.5),0.0,hum*(0.5-p.hum)))
     p.wind(mut w,a,t,dt)
 }

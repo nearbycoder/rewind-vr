@@ -6,7 +6,6 @@ import { Shift } from './shift.js'
 import { physical,tag } from './physical.js'
 import { canvas } from './electronics.js'
 import { perform } from './clerk.js'
-import { Notes } from './notes.js'
 import { Senses } from './senses.js'
 
 export class Runtime extends Shift {
@@ -158,16 +157,18 @@ export class Runtime extends Shift {
   // The rest of a headset frame's inputs: what is written nearby and who is standing there.
   surroundings(ctl){
     const {a}=this.s
-    this.notes??=new Notes(this)
     if(this.gone>=0&&(a.phase!==P.RECEIPT||this.gone!==a.served+a.missed))this.gone=-1
     if(this.after&&this.host.time>=this.after.at){const {run}=this.after;this.after=null;run()}
     this.notes.update()
-    ctl[15]=+Boolean(this.notes.tip&&!this.clipboard)
+    // One thing to read at a time. News still comes first.
+    const quiet=this.host.sense[40]&&!this.warning&&!(this.message&&this.messageUntil-this.host.time>2.8)
+    ctl[15]=+Boolean(this.notes.tip&&!this.clipboard&&!quiet)
     ctl[16]=+Boolean(this.notes.said)
     ctl[18]=+(this.gone>=0)
     ctl[19]=this.cabinet
     ctl[20]=+this.fetch
     ctl[21]=+this.settings.hints
+    ctl[22]=this.settings.learned
     // Walking away from the office PC signs the manager out.
     const away=Math.hypot(this.host.signal[12]-.95,this.host.signal[14]-2.4)
     if(away>3&&!this.clipboard&&(this.stack.length||this.media&&this.media!=='game')&&a.phase<P.CLOSED&&this.panel?.id!=='phone'){
@@ -185,6 +186,7 @@ export class Runtime extends Shift {
       }
       if(this.previousMotor&&!a.motor&&s.note===N.REWOUND){
         this.mix.play('clunk')
+        this.handled(N.REWOUND,a.selected)
         this.toast('Rewound to 00:00')
         this.host.haptic(.5,53)
       }
@@ -201,7 +203,8 @@ export class Runtime extends Shift {
     }
     if(this.message && h.time>this.messageUntil){this.message='';this.ui.notify(this)}
     if(!this.tour)this.book.update(dt,changed && (a.mode===M.RUSH||a.motor||a.playing||a.watched))
-    this.mix.frame(dt,a)
+    this.mix.frame(dt,a,(s.stock[a.selected]?.position??0)/240)
+    if(this.present&&h.time>this.present.at){this.toast(this.present.text);this.messageUntil=h.time+5;this.present=null}
     this.senses??=new Senses()
     this.senses.frame(this,dt)
     const z=h.signal[0]|0,arg=h.signal[1]|0,edge=h.signal[2]|0

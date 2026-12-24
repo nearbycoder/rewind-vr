@@ -247,6 +247,7 @@ const Z_BOX: i32 = 39
 const Z_MENU: i32 = 40
 const Z_XR_KEY: i32 = 41
 const Z_SHELF_SLOT: i32 = 42
+const Z_KEEPSAKE: i32 = 43
 
 const N_OK: i32 = 0
 const N_PICKED: i32 = 1
@@ -344,6 +345,7 @@ const N_PARKED: i32 = 92
 
 const SEED_INDEX: u64 = 15
 const PATRONS: u64 = 12
+const GIFT: i32 = 3
 const VERSION: i32 = 4
 const CURSED: [i32; 3] = [2, 0, 5]
 const ANSWERS: [i32; 3] = [2, 0, 1]

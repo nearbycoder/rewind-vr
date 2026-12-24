@@ -237,7 +237,17 @@ priv fn actor_arm(mut joints: [ActorJoint], side: u64, width: i32, hand: math.Ve
     joints[ACTOR_HAND + side] = coat.child(hand, math.Quat.from_rotation_z(roll))
 }
 
-priv fn actor_gesture(mut joints: [ActorJoint], id: i32, width: i32, t: f32, beat: f32, joy: f32) {
+/// How far a good recommendation shows. Pascal has a reputation to think of.
+priv fn actor_glee(id: i32) -> f32 {
+    match id {
+        0 | 4 | 5 => 1.0
+        2 | 10 => 0.34
+        8 | 9 | 11 => 0.62
+        _ => 0.86
+    }
+}
+
+priv fn actor_gesture(mut joints: [ActorJoint], id: i32, width: i32, t: f32, beat: f32, joy: f32, glee: f32, wave_to: f32, time: f32) {
     let wave = std.f32.sin(t * 2.6)
     let lift = 0.012 * wave + 0.054 * beat + joy * 0.018
     let left = math.Vec3.ZERO
@@ -316,6 +326,16 @@ priv fn actor_gesture(mut joints: [ActorJoint], id: i32, width: i32, t: f32, bea
             r = -0.59 - 0.15 * wave
         }
     }
+    // Hands go up when it is the right film. What they carry goes up with them.
+    let side = width.to_f32() * 0.0005 + 0.075
+    let jig = 0.022 * std.f32.sin(time * 18.8)
+    prop.y += glee * (0.20 + jig)
+    if grip == 0 {
+        left = left.lerp(math.Vec3.new(-side - 0.03, 0.205 + jig, 0.13), glee)
+        right = right.lerp(math.Vec3.new(side + 0.03, 0.205 - jig, 0.13), glee)
+        l -= 0.30 * glee
+        r += 0.30 * glee
+    }
     let q = math.Quat.from_rotation_z(tilt)
     joints[ACTOR_PROP] = joints[ACTOR_COAT].child(prop, q)
     if grip != 0 {
@@ -323,6 +343,12 @@ priv fn actor_gesture(mut joints: [ActorJoint], id: i32, width: i32, t: f32, bea
         right = prop.add(q.mul_vec3(actor_mm(grip, -15, 0)))
         l = tilt
         r = tilt
+    }
+    // A wave lets go of whatever two hands were holding.
+    if wave_to > 0.0 {
+        let k = wave_to * wave_to * (3.0 - 2.0 * wave_to)
+        right = right.lerp(math.Vec3.new(side + 0.075 + 0.045 * std.f32.sin(time * 11.0), 0.185, 0.12), k)
+        r = r * (1.0 - k) + k * (0.35 + 0.38 * std.f32.sin(time * 11.0))
     }
     actor_arm(mut joints, 0, width, left, l, id == ACTOR_PARTNER)
     actor_arm(mut joints, 1, width, right, r, id == 7)
@@ -342,7 +368,8 @@ priv fn actor_expression(mut joints: [ActorJoint], m: ActorModel, t: f32, joy: f
     let s = m.style
     let face = joints[ACTOR_HEAD]
     let blink = actor_open(m.id, t)
-    let lid = blink * s.lid * (1.0 - 0.14 * joy.abs())
+    // Good news opens tired eyes. Bad news narrows them.
+    let lid = blink * (if joy > 0.0 { s.lid + (1.0 - s.lid) * 0.8 * joy } else { s.lid * (1.0 + 0.14 * joy) })
     let dart = std.f32.sin(t * 1.9)
     let glance: f32 = if m.id == 0 || m.id == 5 || m.id == 6 { 0.0045 * dart } else { 0.0013 * dart }
     let dx = glance + std.f32.clamp(look.x * 0.017, -0.006, 0.006)
@@ -375,8 +402,8 @@ priv fn actor_expression(mut joints: [ActorJoint], m: ActorModel, t: f32, joy: f
         joints[ACTOR_EYE + side] = eye.child(math.Vec3.new(0.0, 0.0, -shut))
         joints[ACTOR_IRIS + side] = eye.child(math.Vec3.new(dx - 0.004 * d, dy, -shut))
         let curious: f32 = if side == 0 && (m.id == 2 || m.id == 5 || m.id == 8) { 0.012 } else { 0.0 }
-        let up = 0.048 + 0.007 * joy + 0.006 * word + curious + (s.lid - 0.87) * 0.02
-        let slant = s.slant + (if joy < 0.0 { 0.34 } else if joy > 0.0 { -0.16 } else { 0.0 })
+        let up = 0.048 + (if joy > 0.0 { 0.017 } else { 0.007 }) * joy + 0.006 * word + curious + (s.lid - 0.87) * 0.02
+        let slant = if joy > 0.0 { s.slant * 0.3 - 0.05 } else if joy < 0.0 { s.slant + 0.34 } else { s.slant }
         let rotation = math.Quat.from_rotation_y(d * 0.16).mul(math.Quat.from_rotation_z(d * slant))
         joints[ACTOR_BROW + side] = face.child(math.Vec3.new(d * 0.074, up, 0.163), rotation)
         let smirk: f32 = if (m.id == 2 || m.id == 10) && joy == 0.0 { d * 0.004 } else { 0.0 }
@@ -396,6 +423,11 @@ struct Walk {
     yaw: f32 = 0.0
     stride: f32 = 0.0
     gait: f32 = 0.0
+    /// Bouncing on the spot with both hands up, shaking the head, nodding, and a wave. Each fades from 1 to 0.
+    cheer: f32 = 0.0
+    shake: f32 = 0.0
+    nod: f32 = 0.0
+    wave: f32 = 0.0
 }
 
 priv fn actor_pose(mut w: bxr.World, m: ActorModel, slots: [bxr.Entity], floor: math.Vec3, gaze: math.Vec3,
@@ -432,7 +464,10 @@ priv fn actor_pose(mut w: bxr.World, m: ActorModel, slots: [bxr.Entity], floor: 
     let pitch = -std.f32.atan2(toward.y, std.f32.max(0.05, math.Vec3.new(toward.x, 0.0, toward.z).length()))
     let twist = 0.177 * turn + std.f32.clamp(yaw * 0.36, -0.30, 0.30)
     let joints = [ActorJoint {}; 23]
-    joints[ACTOR_FEET] = ActorJoint { pos: at, rot: math.Quat.from_rotation_y(twist) }
+    // Some regulars celebrate with their whole body. Others allow themselves half of it.
+    let glee = walk.cheer * actor_glee(id)
+    let hop = glee * 0.075 * std.f32.sin(time * 9.4 + turn * 0.9).abs()
+    joints[ACTOR_FEET] = ActorJoint { pos: at.add(math.Vec3.Y.scale(hop)), rot: math.Quat.from_rotation_y(twist) }
     // Pull the near shoulder back a little when turning, keeping the cuffs clear of the counter.
     let set_back = 0.016 + 0.055 * twist.abs()
     let offset = math.Vec3.new(0.012 * sway, height + 0.006 * breath + 0.006 * phrase - 0.024 * walk.gait * step.abs(),
@@ -449,14 +484,16 @@ priv fn actor_pose(mut w: bxr.World, m: ActorModel, slots: [bxr.Entity], floor: 
     let tilt: f32 = if id == 0 { 0.065 } else if id == 2 || id == 5 { -0.084 } else { 0.0 }
     let nod = (0.029 + sleepy) * breath + sleepy - 0.057 * joy + 0.045 * phrase
     let chin: f32 = if id == 2 { -0.064 } else if id == 6 || id == 10 { 0.067 } else { 0.0 }
-    let rot = math.Quat.from_euler(.Yxz, aside + std.f32.clamp(yaw * 0.86, -0.98, 0.98) + 0.029 * sway,
-        std.f32.clamp(pitch * 0.76, -0.34, 0.45) + nod + chin, tilt + 0.046 * std.f32.sin(t * 1.63))
+    let refuse = walk.shake * 0.42 * std.f32.sin(time * 9.0)
+    let agree = walk.nod * 0.17 * (1.0 - std.f32.cos(time * 10.5))
+    let rot = math.Quat.from_euler(.Yxz, aside + std.f32.clamp(yaw * 0.86, -0.98, 0.98) + 0.029 * sway + refuse,
+        std.f32.clamp(pitch * 0.76, -0.34, 0.45) + nod + chin + agree - 0.12 * glee, tilt + 0.046 * std.f32.sin(t * 1.63) + 0.07 * glee * std.f32.sin(time * 9.4))
     let shape = actor_head_scale(s)
     let head = joints[ACTOR_COAT].child(actor_mm(0, 287, 28))
     joints[ACTOR_HEAD] = ActorJoint { pos: head.pos, rot, scale: shape }
     let look = rot.conjugate().mul_vec3(eye.sub(head.pos).normalize_or_zero())
     actor_expression(mut joints, m, t, joy, word, look)
-    actor_gesture(mut joints, id, s.width, t, phrase, joy)
+    actor_gesture(mut joints, id, s.width, t, phrase, joy, glee, walk.wave, time)
     // Legs swing from the hip in turn, and the one coming forward is carried clear of the floor.
     let hip = math.Vec3.Y.scale(height * 0.62)
     let swing = [ActorJoint {}; 2]
@@ -518,7 +555,8 @@ fn Cast.pose(mut c: Cast, mut w: bxr.World, who: i32, at: math.Vec3, eye: math.V
     actor_pose(mut w, c.models[i], c.slots.view_of()[base..first], at.sub(gap), eye, time, talking, joy, walk)
     if selected == 7 {
         // Never quite in step with each other.
-        let other = Walk { yaw: walk.yaw, stride: walk.stride + 0.9, gait: walk.gait }
+        let other = walk
+        other.stride += 0.9
         actor_pose(mut w, c.models[ACTOR_PARTNER.to_u64()], c.slots.view_of()[first..base + c.visible[stage]],
             at.add(gap), eye, time, talking, joy, other)
     }

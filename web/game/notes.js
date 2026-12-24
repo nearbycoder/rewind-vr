@@ -1,8 +1,10 @@
 // Everything written down in a headset, painted to small textures and only when the words change.
 import { canvas } from './electronics.js'
 import { label,notepad,speech } from './clerk.js'
+import { lesson } from './lessons.js'
+import { people } from '../../content/people.js'
 
-const BUBBLE=18,NOTEPAD=19,CAPTION=20,LABELS=21
+const BUBBLE=18,NOTEPAD=19,CAPTION=20,LABELS=21,TIP=22
 // The same shares of the page as ROW_TOP and ROW_H in game/workplace.blood.
 const top=.22,tall=.125
 
@@ -23,7 +25,7 @@ export class Notes {
     this.g=g
     this.last={}
     this.c={}
-    for(const [id,w,h,alpha] of [[BUBBLE,1024,512,true],[NOTEPAD,640,800,false],[CAPTION,1024,256,true],[LABELS,1024,128,false]])
+    for(const [id,w,h,alpha] of [[BUBBLE,1024,512,true],[NOTEPAD,640,800,false],[CAPTION,1024,256,true],[LABELS,1024,384,false],[TIP,1024,256,true]])
       this.c[id]=canvas(w,h).getContext('2d',{alpha})
   }
   put(id){this.g.host.renderer.setTexture(id,this.c[id].canvas)}
@@ -35,7 +37,7 @@ export class Notes {
   }
   update(){
     const g=this.g
-    if(this.fresh(LABELS,1))this.labels()
+    this.labels()
     const said=this.said=speech(g)
     if(said&&this.fresh(BUBBLE,said))this.bubble(said)
     const page=notepad(g)
@@ -44,11 +46,15 @@ export class Notes {
     const tip=label(g)
     this.tip=tip?.text?tip:null
     if(this.tip&&this.fresh(CAPTION,tip))this.caption(tip)
+    const step=lesson(g)
+    if(step&&this.fresh(TIP,step))this.teach(step)
   }
   labels(){
+    if(!this.fresh(LABELS,1))return
     const c=this.c[LABELS]
     ;[['TOTAL','#27ddce','#0b1230'],['NO SALE','#ffb824','#0b1230'],['VOID FEE','#ff4478','#fff'],['OPEN','#12325f','#ffda47'],
-      ['CLOSED','#7a1830','#ffedc7'],['RETURNS','#142963','#ffedc7'],['BK/R MEMBER','#ffda47','#142963'],['BELL','#142963','#ffedc7']
+      ['CLOSED','#7a1830','#ffedc7'],['RETURNS','#142963','#ffedc7'],['BK/R MEMBER','#ffda47','#142963'],['BELL','#142963','#ffedc7'],
+      ['ON A ROLL','#dc2e43','#ffedc7'],['OUR REGULARS','#171733','#ffda47'],...people.map(p=>[p.name.toUpperCase(),'#ffedc7','#171733'])
     ].forEach(([text,back,ink],i)=>{
       const x=i%4*256,y=Math.floor(i/4)*64
       c.fillStyle=back;c.fillRect(x,y,256,64)
@@ -56,6 +62,25 @@ export class Notes {
       c.fillText(text,x+128,y+48,236)
     })
     this.put(LABELS)
+  }
+  // A gold ticket over the arrow: what to do, and how.
+  teach([text,sub]){
+    const c=this.c[TIP]
+    c.clearRect(0,0,1024,256)
+    c.textAlign='center'
+    let size=92
+    do c.font='800 '+size+'px "Barlow Condensed",sans-serif'
+    while(c.measureText(text).width>920&&(size-=4)>50)
+    const big=c.measureText(text).width
+    c.font='600 54px "Barlow Condensed",sans-serif'
+    const w=Math.min(1016,Math.max(big,sub?c.measureText(sub).width:0)+92),h=sub?204:138,y=252-h
+    c.fillStyle='#17132e';c.beginPath();c.roundRect((1024-w)/2,y,w,h,34);c.fill()
+    c.fillStyle='#ffc62e';c.beginPath();c.roundRect((1024-w)/2+7,y+7,w-14,h-14,28);c.fill()
+    c.fillStyle='#17132e'
+    c.font='800 '+size+'px "Barlow Condensed",sans-serif'
+    c.fillText(text,512,y+(sub?100:97),920)
+    if(sub){c.fillStyle='#5b3208';c.font='600 54px "Barlow Condensed",sans-serif';c.fillText(sub,512,y+164,920)}
+    this.put(TIP)
   }
   bubble({name,text}){
     const c=this.c[BUBBLE]

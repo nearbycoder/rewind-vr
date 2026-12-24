@@ -98,6 +98,8 @@ fn Store.checkout(mut s: Store, op: i32, x: i32) -> i32 {
         if !s.rated() { return N_BAD_STEP }
         s.a.basket = 0
         s.a.due = 0
+        // Being turned away is still a visit, and Nico keeps coming.
+        s.members[guest].visits += 1
         s.receipt(1, 0)
         return N_REFUSED
     }

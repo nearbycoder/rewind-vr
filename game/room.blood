@@ -169,6 +169,8 @@ fn Room.architecture(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomoti
         let _ = k.box(mut w,local(back,0.0,2.0+j.to_f32()*0.15,0.025),v(12.0,0.13,0.04),[RED,GOLD,TEAL][j])
     }
     for i in 0..6u64 {
+        // The shelf of keepsakes stands here. See `Room.friends`.
+        if i == 3 { continue }
         let p = local(back,i.to_f32()*1.83-4.575,1.85,0.09)
         let _ = k.box(mut w,p,v(1.04,1.56,0.06),BLACK)
         let _ = k.image(mut w,k.jackets,local(p,0.0,0.0,0.035),0.99,1.485,(i+2).to_i32())

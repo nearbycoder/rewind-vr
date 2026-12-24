@@ -5,7 +5,7 @@ import { people } from '../../content/people.js'
 import { cursed } from '../../content/nightmare.js'
 import { games } from '../arcade/games.js'
 import { score,slot } from '../engine/saves.js'
-import { cash,daily,clock,format,handling } from './dialogue.js'
+import { cash,daily,clock,format,handling,gossip,keepsakes } from './dialogue.js'
 import { button,nav,action,main,page,desk,ask,advance,filing,available,mediaItems } from './commands.js'
 import { office } from './office.js'
 
@@ -54,6 +54,8 @@ function report(g){
     const net=a.earnings-a.expenses
     body=(done?description+' ':'')+(net<0?'Loss ':'Net ')+cash(net)+' • '+cash(a.cash)+' in the till. '+a.rep+'/100 reputation.'
   }
+  const word=closed&&gossip(s)
+  if(word)body+='\nNext Friday: '+word.text+(keepsakes(s)?' Keepsakes on your shelf: '+keepsakes(s)+' of 12.':'')
   if(closed)items.push(a.mode===M.MIDNIGHT?main(g,'Start next shift',A.BEGIN,0,0,'Night '+(a.day+1)+' of '+a.night_limit):main(g,'Start next Friday',A.BEGIN,0,0,'Year '+Math.min(a.year+1,2012)+' • '+era(Math.min(2012,a.year+1))[0]))
   if(done)items.push(button('Play again',()=>g.show('restart',s.campaign),'Start a fresh save','main'),nav(g,'Choose mode','modes'))
   if(!done&&!closed)items.push(nav(g,'Resume shift','guide'),nav(g,'Close shift','closing'))

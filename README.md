@@ -13,6 +13,8 @@ The rain is coming down sideways. The return slot is jammed. Someone has just br
 - Run a rental counter through the VHS boom, the arrival of DVD and the decline of physical media.
 - Pick movies for neighborhood regulars, scan cases, process returns, fix mechanisms and rewind tapes.
 - In a headset, work with your own two hands. Customers walk in off the street, lay their picks on the counter and leave with the case under one arm. Everything sounds like it comes from where it stands.
+- Follow twelve regulars. Each has a story that moves on every time they come in, and a keepsake for the shelf behind you.
+- Learn the job by doing it. A gold arrow shows a new clerk each step, waits until it’s done, then gets out of the way.
 - Browse 384 fictional releases, complete with illustrated covers, hand-written stories, reviews and an original cast.
 - Play four original arcade cartridges. Investigate a cursed recording in a completely separate horror campaign.
 

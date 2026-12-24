@@ -9,14 +9,14 @@ export function write(key,value) {
   try {localStorage.setItem(prefix+key,JSON.stringify(value));return true} catch {return false}
 }
 export function prefs() {
-  const options={volume:.78,rain:.46,height:0,tall:0,arm:100,seated:true,reach:2,smooth:true,turn:0,quality:1,hints:true,voices:true,large:false,fetch:1}
+  const options={volume:.78,rain:.46,height:0,tall:0,arm:100,seated:true,reach:2,smooth:true,turn:0,quality:1,hints:true,voices:true,large:false,fetch:1,learned:0}
   const saved=read('settings')||{}
   for(const [key,def] of Object.entries(options)){
     if(typeof saved[key]===typeof def) options[key]=saved[key]
   }
   // Reach used to be a switch.
   if(saved.reach===false)options.reach=0
-  for(const [key,min,max] of [['height',-21,19],['tall',-40,60],['arm',100,150],['reach',0,3],['turn',0,2],['quality',0,2],['fetch',0,2],['rain',0,1],['volume',0,1]]){
+  for(const [key,min,max] of [['height',-21,19],['tall',-40,60],['arm',100,150],['reach',0,3],['turn',0,2],['quality',0,2],['fetch',0,2],['learned',0,15],['rain',0,1],['volume',0,1]]){
     options[key]=Math.max(min,Math.min(max,options[key]))
   }
   return options

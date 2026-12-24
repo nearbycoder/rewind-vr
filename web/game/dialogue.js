@@ -1,6 +1,7 @@
-import { Phase as P, Mode as M, Hand as H, Status as S, Media as F, Incident as E } from '../../content/contract.js'
+import { giftAt, Phase as P, Mode as M, Hand as H, Status as S, Media as F, Incident as E } from '../../content/contract.js'
 import { people, pitch, rejection } from '../../content/people.js'
 import { cursed } from '../../content/nightmare.js'
+import { stories } from '../../content/stories.js'
 
 export const cash = cents => (cents<0?'−':'')+'$'+(Math.abs(cents)/100).toFixed(2)
 export const format = ['VHS','Game','DVD']
@@ -17,6 +18,28 @@ export function answers(m) {
     'It had '+m.cast[0]+' and '+m.cast[1]+'.',
     'Look under '+m.genre+'. It came out in '+m.year+'.']
 }
+
+// What a regular says on the way in and on the way out. Each visit is the next page of their own story.
+export function greeting(s,who=s.a.guest) {
+  const {visits,liked}=s.members[who],p=people[who]
+  if(!visits)return p.hello
+  const page=stories[who].chapters[visits-1]
+  if(page)return page[0]
+  const last=s.catalog[liked]
+  return visits%2&&last?'About “'+last.title+'”. '+['You were right.','I’ve told people.','I watched it twice.'][visits%3]:p.again
+}
+// By now the visit has been counted.
+export function farewell(s,who=s.a.guest) {
+  return stories[who].chapters[s.members[who].visits-2]?.[1]??people[who].bye
+}
+// Something to look forward to, from whoever has the most left to tell.
+export function gossip(s) {
+  const heard=s.members.flatMap((m,i)=>m.visits>0&&stories[i].word[m.visits-1]?[{i,text:stories[i].word[m.visits-1]}]:[])
+  if(!heard.length)return null
+  const last=heard.find(h=>h.i===s.a.last_guest)
+  return last??heard[s.a.day%heard.length]
+}
+export const keepsakes=s=>s.members.filter(m=>m.visits>=giftAt).length
 
 export function daily(a) {
   return ['Serve '+a.goal+' customers','Earn '+cash(a.goal*475)+' at the counter','Get a streak of '+a.goal,
@@ -94,7 +117,7 @@ export function handling(s) {
 }
 
 export function dialogue(s) {
-  const {a,catalog,stock,members}=s,p=people[a.guest],m=catalog[a.target],held=catalog[a.selected]
+  const {a,catalog,stock}=s,p=people[a.guest],m=catalog[a.target],held=catalog[a.selected]
   if(a.phase===P.FINISHED)return ['Final report','The doors are closed. The story is yours.']
   if(a.phase===P.CLOSED)return ['Friday’s takings',cash(a.prev_income-a.prev_cost)+' net. Check your report before the next shift.']
   if(a.mode===M.NIGHTMARE) {
@@ -112,8 +135,8 @@ export function dialogue(s) {
   if(a.phase===P.RECEIPT){
     if(!a.last_grade)return [p.name,m?'I remembered! It was '+m.title+'. Maybe next week.':'I’ll try the shop down the street.']
     if(a.mode===M.CHALLENGE)return ['Correct • '+a.score+' pts',m.title+'. '+m.staff]
-    if(s.rated)return [p.name,'Fine. My real dad is picking me up in ten minutes anyway.']
-    return [p.name,p.bye]
+    if(s.rated)return [p.name,s.members[a.guest].visits>1?farewell(s):'Fine. My real dad is picking me up in ten minutes anyway.']
+    return [p.name,farewell(s)]
   }
   if(a.phase===P.RETURN)return [p.name,(!a.checked&&a.hand===H.CLOSED?p.returning+' ':'')+handling(s)]
   if(a.phase===P.APPROVED)return [p.name,pitch[a.snacks]+(a.due?' What’s this '+cash(a.due)+' fee?':'')]
@@ -122,8 +145,7 @@ export function dialogue(s) {
   if(a.mode===M.CHALLENGE)return ['Clue '+(a.tonight+1)+' of 10',clue(s)]
   if(a.hints)return [p.name,clue(s)]
   if(a.attempts)return [p.name,rejection[a.attempts-1]+' '+clue(s)]
-  const hello=members[a.guest].visits?p.again:p.hello
-  return [p.name,hello+' '+clue(s)]
+  return [p.name,greeting(s)+' '+clue(s)]
 }
 
 export const incidents=[

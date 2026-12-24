@@ -27,6 +27,11 @@ struct Visitor {
     going: bool = false
     /// The title under their arm, or -1.
     carry: i32 = -1
+    /// How long a feeling still shows, in seconds.
+    cheer: f32 = 0.0
+    shake: f32 = 0.0
+    nod: f32 = 0.0
+    wave: f32 = 0.0
 }
 
 struct Visitors {
@@ -45,6 +50,11 @@ struct Visitors {
     /// How often the front door has opened.
     rings: i32 = 0
     tours: i32 = 0
+    /// What the ledger said last frame, to notice when a guess was right or wrong.
+    phase: i32 = -1
+    tries: i32 = 0
+    signed: i32 = 0
+    seen: i32 = -2
     /// Where the guest's mouth is, for voices.
     mouth: math.Vec3 = math.Vec3.ZERO
 }
@@ -169,6 +179,7 @@ fn Visitors.leave(mut c: Visitors, bought: i32) {
     if p.who < 0 { return }
     p.carry = bought
     p.speed = std.f32.max(p.speed,1.8)
+    if bought >= 0 { p.wave = 1.3 }
     let side = if p.who == 7 { 0.24f32 } else { 0.1 }
     let out = [v(side,0.0,-2.5),v(side,0.0,-6.2),v(-0.72,0.0,-8.6),v(-0.74,0.0,-9.8),v(-1.5,0.0,-10.08),v(-4.95,0.0,-10.08)]
     p.go(out,-HALF)
@@ -244,6 +255,31 @@ fn Visitors.send_home(c: Visitors, mut p: Visitor) {
     p.go([back,v(0.1,0.0,if back.z < -5.0 { -6.4 } else { -4.2 }),v(-0.72,0.0,-8.6),v(-0.74,0.0,-9.8),v(-1.5,0.0,-10.08),v(-4.95,0.0,-10.08)],-HALF)
 }
 
+/// Full strength until the last third of a second.
+fn fade(left: f32) -> f32 { std.f32.clamp(left*3.0,0.0,1.0) }
+
+/// Joy at the right film, a shake of the head at the wrong one, and a nod when something is settled.
+fn Visitors.feel(mut c: Visitors, a: Ledger, same: bool, dt: f32) {
+    let p = c.people[GUEST]
+    if same && p.who >= 0 {
+        if c.phase == P_REQUEST && a.phase == P_APPROVED { p.cheer = 1.9; p.shake = 0.0 }
+        if a.attempts > c.tries { p.shake = 1.3 }
+        if a.card > c.signed { p.nod = 0.9 }
+        if c.phase == P_RETURN && a.phase == P_REQUEST { p.nod = 1.1 }
+        if c.phase != P_RECEIPT && a.phase == P_RECEIPT { if a.last_grade > 0 { p.nod = 1.2; if a.mode == M_CHALLENGE { p.cheer = 1.6 } } else { p.shake = 1.4 } }
+    }
+    c.people[GUEST] = p
+    c.phase = a.phase
+    c.tries = a.attempts
+    c.signed = a.card
+    for i in 0..3u64 {
+        c.people[i].cheer = std.f32.max(0.0,c.people[i].cheer-dt)
+        c.people[i].shake = std.f32.max(0.0,c.people[i].shake-dt)
+        c.people[i].nod = std.f32.max(0.0,c.people[i].nod-dt)
+        c.people[i].wave = std.f32.max(0.0,c.people[i].wave-dt)
+    }
+}
+
 fn Visitors.step(mut c: Visitors, mut w: bxr.World, mut cast: Cast, s: Store, f: bxr.input.Frame, ctl: [f32], customer: i32, level: f32) {
     let a = s.a
     let flat = f.mode == bxr.abi.MODE_FLAT
@@ -278,7 +314,11 @@ fn Visitors.step(mut c: Visitors, mut w: bxr.World, mut cast: Cast, s: Store, f:
     for i in 0..3u64 { c.people[i].advance(head,dt) }
     let guest = c.people[GUEST]
     if guest.who >= 0 && guest.there() { c.people[GUEST].pos = at_counter(level) }
-    c.arrived = guest.who >= 0 && guest.left() < 0.4
+    let near = guest.who >= 0 && guest.left() < 0.4
+    if near && !c.arrived && !fresh { c.people[GUEST].wave = 1.5 }
+    c.arrived = near
+    c.feel(a,visit == c.seen,dt)
+    c.seen = visit
     if c.arrived { c.people[GUEST].carry = -1 }
     if c.people[LEAVER].there() { c.people[LEAVER] = Visitor {} }
 
@@ -293,7 +333,12 @@ fn Visitors.step(mut c: Visitors, mut w: bxr.World, mut cast: Cast, s: Store, f:
         let mood = if i != GUEST { 0i32 } else if a.phase==P_RECEIPT { if a.last_grade>0 { 1i32 } else { -1i32 } }
             else if a.attempts>0 { -1i32 } else if a.phase==P_APPROVED { 1i32 } else { 0i32 }
         let talking = i == GUEST && c.arrived && (ctl[14]>0.5 || a.guest_time<28)
-        cast.pose(mut w,p.who,p.pos,look,f.time,talking,mood,i,p.walk)
+        let walk = p.walk
+        walk.cheer = fade(p.cheer)
+        walk.shake = fade(p.shake)
+        walk.nod = fade(p.nod)
+        walk.wave = fade(p.wave)
+        cast.pose(mut w,p.who,p.pos,look,f.time,talking,mood,i,walk)
         if p.who < 0 { continue }
         place(mut w,c.shade[i],at(p.pos.x,0.012,p.pos.z,0.0,-HALF))
         if i == GUEST { c.mouth = p.pos.add(v(0.0,cast.shoulder(p.who)+0.2,0.1)) }
@@ -361,5 +406,7 @@ pub fn store_sense(h: u64, mut data: [f32]) {
     data[38] = g.room.glow
     // The clerk's own feet, in metres walked with the thumbstick or for real.
     data[39] = g.pace
+    // What the arrow is explaining, or 0.
+    data[40] = (if g.clerk.teaching { g.clerk.step.code } else { 0 }).to_f32()
     close(move lease,move s)
 }

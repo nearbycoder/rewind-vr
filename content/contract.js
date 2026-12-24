@@ -19,7 +19,7 @@ ARCADE_RESULT DECORATE PUT_DOWN DECLINE CHOOSE SCORE_GAME ADJUST SKIP STORE_VISI
 export const Spot = ids(`
 NOTHING CUSTOMER CASE RETURN SCANNER REGISTER CARD DECK VCR TV PC PHONE MODEM SECURITY KIT
 CANDY SODA POPCORN GUM ARCADE CONSOLE DVD CD MERCH SHELF DISPLAY BUTTON EJECT PLAY REWIND
-DRAWER RECEIPT POWER AISLE STAIR CLUE EXIT HAND TAPE BOX MENU XR_KEY SHELF_SLOT
+DRAWER RECEIPT POWER AISLE STAIR CLUE EXIT HAND TAPE BOX MENU XR_KEY SHELF_SLOT KEEPSAKE
 `.trim())
 export const Note = ids(`
 OK PICKED OPENED REMOVED CHECKED FIXED LOADED WINDING EJECTED PLAYING PAUSED PACKED SEALED FILED
@@ -60,6 +60,8 @@ export const fields = {
 }
 for (const key of Object.keys(fields)) fields[key] = fields[key].trim().split(/\s+/)
 export const patrons = 12
+// The visit on which a regular leaves something for the shelf behind the counter.
+export const giftAt = 3
 export const timeLimit = 240
 export const forSale = [145,195,255,1500,2300]
 export const wholesale = [50,70,35,700,1100]

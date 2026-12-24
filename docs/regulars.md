@@ -20,6 +20,16 @@ At the standard desk height, use the floor anchor in the example. When the desk 
 
 The hands, cards and tapes are costume pieces. They never intercept selection rays, modify stock or trigger gameplay. The caller owns the customer interaction zone, dialogue and timing. Speech animates the mouth, brows, nods and gestures. The couple takes turns talking and looking at each other.
 
+`Walk` also takes reactions, each from 0 to 1: `cheer` hops with both hands up, `nod` and `shake` move the head, and `wave` lifts a hand. `Visitors.feel` in `visitors.blood` starts them when a pick is right, a pick is wrong or somebody says goodbye.
+
+## What happens to them
+
+Each regular has a story in [content/stories.js](../content/stories.js), told one page a visit. A page is a pair of lines: one on the way in, one on the way out. `word` is the gossip in between. It shows up on the notepad and in the closing report, so there is something to look forward to next Friday.
+
+On visit number `giftAt` they leave a keepsake. It lands on the counter, then goes on the shelf behind it for good. The models are in `keepsake` in [game/delight.blood](../game/delight.blood). Pages, gossip and keepsakes all follow from the visit count that every save already holds, so old saves pick up their stories where they are.
+
+[tests/regulars.test.mjs](../tests/regulars.test.mjs) checks that each line fits its bubble and that nobody repeats themselves.
+
 ## Who turns up
 
 The numbers below come from an isolated Blood XR frame with all parts in view. Draws count the cast's instanced mesh and material groups. Triangle counts are per view.

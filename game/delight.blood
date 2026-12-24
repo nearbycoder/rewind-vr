@@ -1,0 +1,487 @@
+/// The part of the job that is its own reward: paper stars for a right pick, bulbs that light while the clerk is on
+/// a roll, keepsakes from regulars, and a gold arrow for anyone on their first night. Nothing here changes the ledger.
+namespace rewind
+
+// ── Learning by doing ──────────────────────────────────────────────────────────────────────────
+
+/// What a new clerk should do next. The words for each number are in `web/game/lessons.js`.
+@derive(Copy)
+struct Step {
+    code: i32 = 0
+    at: math.Vec3 = math.Vec3.ZERO
+    /// It is already in a hand, so there is nothing to point at.
+    held: bool = false
+}
+
+fn Clerk.holds(c: Clerk, k: u64) -> bool { c.things[k].id >= 0 && c.things[k].hand >= 0 }
+
+fn Clerk.lesson(c: Clerk, s: Store, r: Room, ctl: [f32]) -> Step {
+    let a = s.a
+    let level = r.level
+    if a.realm != 0 || a.power == 0 || a.mode == M_NIGHTMARE || a.mode == M_ARCADE || a.phase == P_FINISHED { return Step {} }
+    let sign = sign_pose().pos.add(v(0.0,0.09+level,0.0))
+    if a.phase == P_CLOSED { return Step { code: 22, at: sign } }
+    if a.phase == P_RECEIPT {
+        for i in 0..CASES {
+            let t = c.things[i]
+            if t.id < 0 || t.role != ROLE_SOLD || t.pinned && t.pose.pos.z < -0.95 { continue }
+            if t.hand >= 0 { return Step { code: 8, at: v(-0.085,1.12+level,-0.86) } }
+            return Step { code: 7, at: t.pose.pos.add(v(0.0,0.12,0.0)) }
+        }
+        let endless = a.mode == M_CHALLENGE || a.mode == M_RUSH || a.mode == M_SANDBOX || a.mode == M_DAILY
+        if a.tonight >= a.quota && !endless { return Step { code: 23, at: sign } }
+        return Step {}
+    }
+    if !c.here && a.mode != M_ASMR { return Step {} }
+    let service = s.valid(a.selected) && a.scanned == 0 && (a.hand != H_CLOSED || s.stock[a.selected.to_u64()].status != S_SHELF)
+    if a.phase == P_RETURN || service { return c.mending(s,r) }
+    if a.guest < 0 || a.target < 0 { return Step {} }
+    let card = c.things[I_CARD.to_u64()]
+    let above = v(0.0,0.05,0.0)
+    if a.phase == P_REQUEST {
+        if a.guest == 0 && (a.verified == 0 || s.rated()) {
+            if a.verified != 0 { return Step { code: 27, at: v(-0.085,1.1+level,-0.86) } }
+            return Step { code: 26, at: card.pose.pos.add(above), held: card.hand >= 0 }
+        }
+        for i in 0..CASES {
+            let t = c.things[i]
+            if t.id >= 0 && t.hand >= 0 && s.shelved(t.id) { return Step { code: 2, at: scan_point(level).add(v(0.0,0.07,0.0)) } }
+        }
+        if ctl[20] < 0.5 { return Step { code: 1, at: choice_pose(1,level).pos.add(v(0.0,0.15,0.0)) } }
+        // Out in the aisles. Whichever of the three is nearest.
+        let best = Step {}
+        let near = 99.0f32
+        for n in 0..r.zones.len() {
+            let z = r.zones[n]
+            if z.kind != Z_SHELF || n == r.dino_zone || !c.wanted(z.value,s,ctl) { continue }
+            let d = z.where.pos.distance(v(0.0,1.4,0.0))
+            if d < near { near = d; best = Step { code: 25, at: z.where.pos.add(v(0.0,0.2,0.0)) } }
+        }
+        return best
+    }
+    if a.incident == EV_CRASH && a.resolved == 0 || a.incident == EV_COINS && a.resolved == 0 && a.due > 0 { return Step {} }
+    if a.card == 0 {
+        if card.hand >= 0 { return Step { code: 4, at: scan_point(level).add(v(0.0,0.07,0.0)) } }
+        return Step { code: 3, at: card.pose.pos.add(above) }
+    }
+    let cash = c.things[I_CASH.to_u64()]
+    if cash.hand >= 0 { return Step { code: 6, at: drawer_point(level).add(above) } }
+    Step { code: 5, at: cash.pose.pos.add(above) }
+}
+
+/// The steps of looking after a tape.
+fn Clerk.mending(c: Clerk, s: Store, r: Room) -> Step {
+    let a = s.a
+    let level = r.level
+    if !s.valid(a.selected) || a.wrong_case != 0 { return Step {} }
+    let found = c.find(a.selected)
+    if found < 0 { return Step {} }
+    let t = s.stock[a.selected.to_u64()]
+    let box = c.things[found.to_u64()]
+    let tape = c.things[I_TAPE.to_u64()]
+    let ready = a.checked != 0 && t.damage == 0 && (t.format != F_VHS || t.position == 0)
+    let lid = box.pose.pos.add(v(0.0,0.16,0.0))
+    let reel = tape.pose.pos.add(v(0.0,0.09,0.0))
+    if a.hand == H_CLOSED {
+        if ready && box.hand >= 0 { return Step { code: 21, at: bin_pose().pos.add(v(0.0,0.42+level,0.0)) } }
+        if a.checked == 0 && t.status == S_MISPLACED { return Step {} }
+        if box.hand < 0 { return Step { code: if ready { 20 } else { 9 }, at: lid } }
+        return Step { code: 10, at: lid, held: true }
+    }
+    if a.hand == H_OPEN { return Step { code: if ready { 19 } else { 11 }, at: lid, held: box.hand >= 0 } }
+    if a.hand == H_OUTSIDE {
+        if a.checked != 0 && t.damage > 0 {
+            if c.holds(tool_for(s).to_u64()) { return Step { code: 14, at: reel } }
+            return Step { code: 13, at: kit_pose().pos.add(v(0.0,0.19+level,0.05)) }
+        }
+        if tape.hand < 0 { return Step { code: 12, at: reel } }
+        if a.checked == 0 { return Step { code: 28, at: reel, held: true } }
+        if !ready { return Step { code: 15, at: rewind_pose().point(v(0.0,0.15+level,-0.02)) } }
+        return Step { code: 18, at: lid }
+    }
+    if a.hand != H_REWINDER { return Step {} }
+    if a.motor != 0 { return Step { code: 17, at: rewind_pose().point(v(0.0,0.2+level,-0.02)), held: true } }
+    if t.position > 0 { return Step { code: 16, at: rewind_pose().point(v(-0.04,0.09+level,0.085)) } }
+    Step { code: 29, at: reel }
+}
+
+/// Which part of the job a step belongs to, as a bit. A part that has been done once is only explained again
+/// to someone who has clearly stopped.
+fn topic(code: i32) -> i32 {
+    if code >= 22 && code <= 24 { return 4 }
+    if code == 25 { return 8 }
+    if code >= 9 && code <= 21 || code >= 28 { return 2 }
+    1
+}
+
+/// Draws the arrow and the words over it.
+fn Clerk.teach(mut c: Clerk, mut w: bxr.World, s: Store, r: Room, f: bxr.input.Frame, ctl: [f32]) {
+    let now = c.lesson(s,r,ctl)
+    if now.code != c.step.code { c.idle = 0.0 } else { c.idle += std.f32.min(f.dt,0.1) }
+    let moved = now.code != c.step.code
+    c.step = now
+    let done = (ctl[22].to_i32() & topic(now.code)) != 0
+    // Give things a moment to land before pointing at them.
+    let on = now.code != 0 && ctl[21] > 0.5 && ctl[2] > 3.5 && ctl[2] < 4.5 && c.idle > (if done { 24.0 } else { 0.35 })
+    c.teaching = on
+    w.set_shown(c.desk.arrow,on && !now.held)
+    w.set_shown(c.desk.tip,on)
+    if !on { return }
+    let bob = 0.016*std.f32.sin(f.time*4.6)
+    let point = now.at.add(v(0.0,0.045+bob,0.0))
+    let was = w.pos(c.desk.arrow)
+    if moved || was.distance(point) > 1.5 || c.idle < 0.4 { c.tip_at = point }
+    c.tip_at = c.tip_at.lerp(point,std.f32.clamp(f.dt*11.0,0.0,1.0))
+    let grow = std.f32.clamp((c.idle-(if done { 24.0 } else { 0.35 }))*5.0,0.05,1.0)
+    let far = c.tip_at.distance(f.head.pos)
+    // Readable from the far end of the shop without filling the view up close.
+    let size = std.f32.clamp(far/0.8,0.82,4.2)*grow
+    place(mut w,c.desk.arrow,at(c.tip_at.x,c.tip_at.y,c.tip_at.z,f.time*2.3,PI))
+    w.set_scale(c.desk.arrow,v(0.042,0.07,0.042).scale(size))
+    place(mut w,c.desk.tip,facing(c.tip_at.add(v(0.0,0.052+0.055*size,0.0)).lerp(f.head.pos,0.13),f.head.pos))
+    w.set_scale(c.desk.tip,v(0.36*size,0.09*size,1.0))
+    // Two notes on top of each other are none: the one that says what to do next is the one that stays.
+    let tip = w.pos(c.desk.tip).sub(f.head.pos).normalize_or_zero()
+    let note = w.pos(c.desk.caption).sub(f.head.pos).normalize_or_zero()
+    if tip.distance(note) < 0.3 { w.set_shown(c.desk.caption,false) }
+}
+
+// ── Paper stars ────────────────────────────────────────────────────────────────────────────────
+
+const SCRAPS: u64 = 96
+
+@derive(Copy)
+struct Scrap {
+    pos: math.Vec3 = math.Vec3.ZERO
+    vel: math.Vec3 = math.Vec3.ZERO
+    spin: math.Vec3 = math.Vec3.ZERO
+    life: f32 = 0.0
+}
+
+const BULBS: u64 = 10
+
+/// Where each regular's keepsake lives: three shelves of four, on the wall behind the counter.
+fn friends_pose() -> bxr.input.Pose { at(-0.95,0.0,3.05,PI) }
+fn keepsake_home(i: u64) -> bxr.input.Pose {
+    friends_pose().compose(at(((i%4).to_f32()-1.5)*0.36,1.601-(i/4).to_f32()*0.43,0.07,0.18*(1.0-(i%3).to_f32())))
+}
+
+struct Delight {
+    scraps: Vec<bxr.Entity>
+    paper: Vec<Scrap>
+    next: u64 = 0
+    seed: u32 = 991
+    flash: bxr.Entity
+    roll: bxr.Entity
+    bulbs: Vec<bxr.Entity>
+    lit: i32 = -1
+    pop: f32 = 0.0
+    gifts: Vec<bxr.Entity>
+    owned: i32 = -1
+    /// The keepsake that has just been given, and how far along its way to the shelf it is.
+    fresh: i32 = -1
+    way: f32 = 0.0
+    era: i32 = -1
+    phase: i32 = -1
+    streak: i32 = 0
+    filed: i32 = 0
+    parked: bool = false
+}
+
+fn Delight.new(mut w: bxr.World, k: Kit) -> Delight {
+    let o = bxr.input.Pose.IDENTITY
+    let scraps = Vec<bxr.Entity>.new()
+    let paper = Vec<Scrap>.new()
+    for i in 0..SCRAPS {
+        let e = k.lit(mut w,o,v(0.022,0.03,0.0015),WHITE)
+        // Bright enough to catch the eye without glowing like a lamp.
+        let c = rgb([GOLD,PINK,TEAL,CREAM,YELLOW,VIOLET][i%6]).scale(0.3)
+        w.set_color(e,bxr.rgba(c.x,c.y,c.z,1.0))
+        w.set_shown(e,false)
+        scraps.push(e)
+        paper.push(Scrap {})
+    }
+    let flash = k.bloom(mut w,o,0.4,0.4,TEAL,0.0)
+    w.set_shown(flash,false)
+    // A little marquee on top of the counter TV.
+    let p = roll_pose()
+    let roll = clock_base(mut w,k,p)
+    let first = w.slots()
+    let _ = k.box(mut w,local(p,0.0,0.0,0.0),v(0.44,0.116,0.05),INK,0.012)
+    let _ = k.box(mut w,local(p,0.0,0.0,0.02),v(0.424,0.1,0.014),RED,0.006)
+    let _ = k.image(mut w,k.labels,local(p,0.0,-0.014,0.0285),0.26,0.065,8)
+    for x in [-0.12f32,0.12] { let _ = k.box(mut w,local(p,x,-0.068,-0.006),v(0.03,0.03,0.06),DARK) }
+    let bulbs = Vec<bxr.Entity>.new()
+    for i in 0..BULBS {
+        let x = (i.to_f32()-4.5)*0.042
+        bulbs.push(part(mut w,k.ball,k.lamp,local(p,x,0.038,0.034),v(0.03,0.03,0.03),0x4a3440))
+    }
+    group_all(mut w,roll,first)
+    let gifts = Vec<bxr.Entity>.new()
+    for i in 0..PATRONS {
+        let root = clock_base(mut w,k,o)
+        let start = w.slots()
+        keepsake(mut w,k,i)
+        group_all(mut w,root,start)
+        w.set_shown(root,false)
+        gifts.push(root)
+    }
+    Delight { scraps, paper, flash, roll, bulbs, gifts }
+}
+
+fn roll_pose() -> bxr.input.Pose { at(-0.764,1.578,-0.80,0.216,-0.05) }
+
+/// The shelf itself, with a name under every gap so it is clear who has not been won over yet.
+fn Room.friends(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
+    let k = r.kit
+    let p = friends_pose()
+    let _ = k.dark(mut w,p,2.2,0.9)
+    let _ = k.box(mut w,local(p,0.0,0.34,0.03),v(1.54,0.68,0.32),0xcd8854,0.016)
+    for x in [-0.375f32,0.375] {
+        let _ = k.box(mut w,local(p,x,0.35,0.193),v(0.7,0.54,0.012),0xb8743f,0.01)
+        let _ = k.orb(mut w,local(p,x*0.2,0.37,0.206),v(0.028,0.028,0.022),GOLD)
+    }
+    let _ = k.box(mut w,local(p,0.0,1.36,-0.09),v(1.5,1.36,0.03),0x6f9bff)
+    for side in [-1.0f32,1.0] { let _ = k.box(mut w,local(p,side*0.75,1.36,0.02),v(0.04,1.36,0.25),0xcd8854,0.008) }
+    for row in 0..3u64 {
+        let y = 1.58-row.to_f32()*0.43
+        let _ = k.box(mut w,local(p,0.0,y,0.03),v(1.48,0.04,0.25),0xcd8854,0.006)
+        r.accents.push(k.lit(mut w,local(p,0.0,y+0.392,0.1),v(1.44,0.012,0.016),GOLD))
+        for col in 0..4u64 {
+            let x = (col.to_f32()-1.5)*0.36
+            let _ = k.image(mut w,k.labels,local(p,x,y-0.0005,0.156),0.15,0.0375,(10+row*4+col).to_i32())
+        }
+    }
+    let _ = k.bloom(mut w,local(p,0.0,1.4,-0.07),1.9,1.7,0xffc77a,0.3)
+    let head = local(p,0.0,2.12,0.03)
+    let _ = k.box(mut w,head,v(1.54,0.2,0.15),INK,0.02)
+    let _ = k.image(mut w,k.labels,local(head,0.0,0.0,0.076),0.74,0.185,9)
+    for i in 0..PATRONS {
+        let home = keepsake_home(i)
+        r.zone(Z_KEEPSAKE,home.compose(at(0.0,0.14,0.0)),v(0.3,0.32,0.2),i.to_i32())
+    }
+    Room.wall(mut l,v(p.pos.x,1.0,p.pos.z),v(1.6,2.0,0.44))
+}
+
+/// Twelve small things, each standing on y = 0 and facing +Z.
+fn keepsake(mut w: bxr.World, k: Kit, i: u64) {
+    if i == 0 {
+        // A clapperboard, chalk and all.
+        let _ = k.box(mut w,at(0.0,0.058,0.0,0.0,-0.12),v(0.16,0.112,0.012),INK,0.003)
+        for j in 0..2u64 { let _ = k.box(mut w,at(0.0,0.036+j.to_f32()*0.03,0.0105-j.to_f32()*0.0035,0.0,-0.12),v(0.13,0.003,0.002),CREAM) }
+        for j in 0..5u64 {
+            let x = (j.to_f32()-2.0)*0.032
+            let _ = k.box(mut w,at(x,0.127+x*0.32,-0.004,0.0,-0.12,0.31),v(0.032,0.022,0.013),if j%2==0 { CREAM } else { INK })
+        }
+    } else if i == 1 {
+        // A portrait in dried pasta.
+        let _ = k.box(mut w,at(0.0,0.08,0.0,0.0,-0.16),v(0.14,0.16,0.012),RED,0.004)
+        let _ = k.box(mut w,at(0.0,0.08,0.006,0.0,-0.16),v(0.116,0.136,0.004),CREAM)
+        for j in 0..12u64 {
+            let t = j.to_f32()*PI/6.0
+            let _ = k.orb(mut w,at(std.f32.cos(t)*0.037,0.084+std.f32.sin(t)*0.043,0.012-std.f32.sin(t)*0.006),v(0.02,0.015,0.01),0xffc35a)
+        }
+        for x in [-0.014f32,0.014] { let _ = k.orb(mut w,at(x,0.095,0.011),v(0.009,0.011,0.006),INK) }
+        let _ = k.box(mut w,at(0.0,0.068,0.014),v(0.026,0.006,0.004),PINK,0.002)
+    } else if i == 2 {
+        // A film can, honestly empty.
+        for j in 0..2u64 { let _ = k.tube(mut w,at(0.0,0.078,0.004-j.to_f32()*0.014,0.0,HALF-0.14),0.152-j.to_f32()*0.008,0.016,if j==0 { SILVER } else { 0x6e7c99 }) }
+        let _ = k.tube(mut w,at(0.0,0.079,0.0135,0.0,HALF-0.14),0.116,0.003,0xb9c6dd)
+        let _ = k.box(mut w,at(0.0,0.082,0.0155,0.0,-0.14),v(0.07,0.034,0.002),0xb4313f)
+    } else if i == 3 {
+        let _ = k.box(mut w,at(0.0,0.037,0.0,0.0,-0.2),v(0.11,0.07,0.03),0x27232f,0.009)
+        let _ = k.lit(mut w,at(0.0,0.048,0.0135,0.0,-0.2),v(0.078,0.022,0.004),0x3a7a3a)
+        for x in [-0.024f32,0.0,0.024] { let _ = k.box(mut w,at(x,0.019,0.0185,0.0,-0.2),v(0.016,0.01,0.004),if x==0.0 { RED } else { SILVER },0.002) }
+    } else if i == 4 {
+        // The lucky one was always gold.
+        let _ = k.box(mut w,at(0.0,0.064,0.0,0.0,-0.13),v(0.13,0.124,0.026),GOLD,0.007)
+        let _ = k.box(mut w,at(0.0,0.074,0.0145,0.0,-0.13),v(0.09,0.074,0.004),0x5b2c91,0.002)
+        for j in 0..3u64 { let _ = k.box(mut w,at((j.to_f32()-1.0)*0.018,0.082-(j%2).to_f32()*0.016,0.0165,0.0,-0.13),v(0.014,0.014,0.003),[TEAL,PINK,YELLOW][j]) }
+    } else if i == 5 {
+        for j in 0..5u64 {
+            let turn = (j.to_f32()-2.0)*-0.24
+            let _ = k.box(mut w,at(std.f32.sin(-turn)*0.062,0.02+std.f32.cos(turn)*0.062,j.to_f32()*0.003-0.006,0.0,-0.1,turn),v(0.036,0.122,0.0028),[0x2f9e59u32,0x8452b8,0xff7a1e,0x2a86d1,0xe54d76][j])
+            let _ = k.box(mut w,at(std.f32.sin(-turn)*0.104,0.02+std.f32.cos(turn)*0.104,j.to_f32()*0.003-0.0085,0.0,-0.1,turn),v(0.036,0.026,0.0048),CREAM)
+        }
+        let _ = k.box(mut w,at(0.0,0.01,0.0),v(0.07,0.02,0.045),WALNUT,0.004)
+    } else if i == 6 {
+        // Baking foil, a pie dish and conviction.
+        let _ = k.tube(mut w,at(0.0,0.03,0.0),0.012,0.06,DARK)
+        let _ = k.tube(mut w,at(0.0,0.004,0.0),0.07,0.008,DARK)
+        let _ = k.orb(mut w,at(0.0,0.073,0.0,0.0,0.16),v(0.165,0.034,0.165),0xc6d2e6)
+        let _ = k.orb(mut w,at(0.0,0.092,0.003,0.0,0.16),v(0.078,0.06,0.078),0x86e7d8)
+        for j in 0..7u64 {
+            let t = j.to_f32()*PI/3.5
+            let _ = part(mut w,k.ball,k.lamp,at(std.f32.cos(t)*0.069,0.071-std.f32.sin(t)*0.011,std.f32.sin(t)*0.068),v(0.011,0.011,0.011),if j%2==0 { GOLD } else { PINK })
+        }
+    } else if i == 7 {
+        let _ = k.tube(mut w,at(0.0,0.012,0.0),0.132,0.024,CREAM)
+        for j in 0..10u64 { let t = j.to_f32()*PI/5.0; let _ = k.orb(mut w,at(std.f32.cos(t)*0.062,0.026,std.f32.sin(t)*0.062),v(0.02,0.016,0.02),0xffc4d2) }
+        for side in [-1.0f32,1.0] {
+            let _ = k.tube(mut w,at(side*0.022,0.06,0.0),0.034,0.07,if side<0.0 { 0xf3785d } else { 0x2c4f94 })
+            let _ = k.orb(mut w,at(side*0.022,0.108,0.0),v(0.034,0.036,0.034),if side<0.0 { 0xe7a87c } else { 0x9a5b3a })
+            let _ = k.orb(mut w,at(side*0.022,0.119,-0.004),v(0.037,0.024,0.036),if side<0.0 { 0x3a1f1c } else { 0x1d1420 })
+        }
+        // One videotape, held by both.
+        let _ = k.box(mut w,at(0.0,0.066,0.021),v(0.034,0.021,0.008),INK,0.002)
+    } else if i == 8 {
+        let _ = k.box(mut w,at(0.0,0.014,0.0),v(0.09,0.028,0.07),WALNUT,0.004)
+        let _ = k.tube(mut w,at(0.0,0.038,0.0),0.016,0.03,GOLD)
+        let _ = part(mut w,k.hoop,k.plastic,at(0.0,0.105,0.0),v(0.118,0.118,0.13),GOLD)
+        for j in 0..5u64 {
+            let t = j.to_f32()*PI/2.5+0.3
+            let _ = k.box(mut w,at(std.f32.cos(t)*0.026,0.105+std.f32.sin(t)*0.026,0.0,0.0,0.0,t),v(0.052,0.013,0.01),GOLD,0.003)
+        }
+        let _ = k.tube(mut w,at(0.0,0.105,0.0,0.0,HALF),0.034,0.018,YELLOW)
+    } else if i == 9 {
+        for j in 0..34u64 {
+            let t = j.to_f32()*2.39996
+            let q = std.f32.sqrt(((j*13)%17).to_f32()/17.0)*0.034
+            let _ = k.tube(mut w,at(std.f32.cos(t)*q,0.01+(j/4).to_f32()*0.0085,std.f32.sin(t)*q,t,0.24*std.f32.sin(t*3.0)),0.03,0.0045,if j%5==0 { 0x8a4a2a } else { 0xc97b46 })
+        }
+        let _ = part(mut w,k.rod,k.glass,at(0.0,0.06,0.0),v(0.11,0.12,0.11),0xd7f3ff)
+        let _ = k.tube(mut w,at(0.0,0.124,0.0),0.09,0.014,RED)
+    } else if i == 10 {
+        let _ = k.box(mut w,at(0.0,0.052,0.0,0.0,-0.2,0.05),v(0.156,0.1,0.005),0xe9dbbd)
+        for side in [-1.0f32,1.0] { let _ = k.box(mut w,at(side*0.036,0.069,0.0045,0.0,-0.2,0.05+side*0.52),v(0.09,0.002,0.002),0xb79f78) }
+        let _ = k.tube(mut w,at(0.0,0.052,0.0045,0.0,HALF-0.2),0.034,0.006,0x7a1433)
+        let _ = k.orb(mut w,at(0.0,0.052,0.0075),v(0.017,0.017,0.006),0xa62249)
+    } else {
+        let _ = k.tube(mut w,at(0.0,0.01,0.0),0.08,0.02,NAVY)
+        let _ = part(mut w,k.ball,k.lamp,at(0.0,0.074,0.0),v(0.108,0.108,0.108),0x5c5f86)
+        for j in 0..5u64 { let _ = k.orb(mut w,at([-0.02f32,0.024,0.006,-0.03,0.03][j],[0.094f32,0.08,0.054,0.064,0.1][j],0.044),v(0.018,0.018,0.012).scale([1.0f32,0.8,1.2,0.7,0.6][j]),0x9b9cc0) }
+    }
+}
+
+fn Delight.chance(mut d: Delight) -> f32 {
+    d.seed = bxr.geo.hash2(d.seed,17,5)
+    bxr.geo.unit(d.seed)
+}
+
+/// Throws paper into the air from a point.
+fn Delight.burst(mut d: Delight, from: math.Vec3, n: u64, up: f32, wide: f32) {
+    for _ in 0..n {
+        let turn = d.chance()*2.0*PI
+        let out = wide*(0.25+0.75*d.chance())
+        let lift = up*(0.55+0.6*d.chance())
+        let spin = v(d.chance()*16.0-8.0,d.chance()*12.0-6.0,d.chance()*16.0-8.0)
+        d.paper[d.next] = Scrap { pos: from, vel: v(std.f32.cos(turn)*out,lift,std.f32.sin(turn)*out), spin, life: 1.5+0.7*d.chance() }
+        d.next = (d.next+1)%SCRAPS
+    }
+}
+
+fn Delight.step(mut d: Delight, mut w: bxr.World, s: Store, f: bxr.input.Frame, level: f32, age: f32, last: math.Vec3) {
+    let a = s.a
+    let dt = std.f32.min(f.dt,0.05)
+    let flat = f.mode == bxr.abi.MODE_FLAT
+    let era = a.mode*10000+a.start_year+a.location*37
+    let known = 0i32
+    for i in 0..s.members.len() { if s.members[i].visits >= GIFT { known = known | (1i32 << i.to_i32()) } }
+    if era != d.era || a.day < 1 {
+        d.era = era
+        d.owned = known
+        d.phase = a.phase
+        d.streak = a.streak
+        d.filed = a.sorted
+        d.fresh = -1
+        d.lit = -1
+    }
+    let over = v(-0.085,1.3+level,-1.0)
+    if d.phase == P_REQUEST && a.phase == P_APPROVED || a.streak > d.streak && a.mode == M_CHALLENGE {
+        // From both sides of the customer, so the paper falls between them and the clerk.
+        for side in [-1.0f32,1.0] { d.burst(over.add(v(side*0.36,-0.2,0.12)),24,2.5,0.62) }
+    }
+    if a.streak > d.streak {
+        d.pop = 1.0
+        if a.streak%5 == 0 { d.burst(roll_pose().pos.add(v(0.0,level,0.08)),36,1.9,0.8) }
+    }
+    // A tape looked after from start to finish earns a pinch of its own.
+    let parked = s.note == N_PARKED && age <= f.dt+0.0001 && !d.parked
+    d.parked = s.note == N_PARKED
+    if a.sorted > d.filed || parked { d.burst(last.add(v(0.0,0.12,0.0)),18,1.7,0.5) }
+    d.phase = a.phase
+    d.streak = a.streak
+    d.filed = a.sorted
+    for i in 0..SCRAPS {
+        let q = d.paper[i]
+        if q.life <= 0.0 { continue }
+        q.life -= dt
+        q.vel = v(q.vel.x*(1.0-dt*1.7),std.f32.max(q.vel.y-5.4*dt,-0.62),q.vel.z*(1.0-dt*1.7))
+        q.pos = q.pos.add(q.vel.scale(dt))
+        q.pos.x += std.f32.sin(f.time*5.0+i.to_f32())*dt*0.07
+        if q.pos.y < 0.968+level && q.pos.y > 0.8+level && q.pos.z < -0.14 && q.pos.z > -1.1 && q.pos.x.abs() < 2.4 { q.pos.y = 0.968+level; q.vel = math.Vec3.ZERO; q.spin = math.Vec3.ZERO }
+        d.paper[i] = q
+        w.set_shown(d.scraps[i],q.life > 0.0)
+        if q.life <= 0.0 { continue }
+        let t = f.time
+        place(mut w,d.scraps[i],at(q.pos.x,q.pos.y,q.pos.z,q.spin.y*t,if q.spin == math.Vec3.ZERO { HALF } else { q.spin.x*t },q.spin.z*t*0.3))
+        w.set_scale(d.scraps[i],v(0.022,0.03,0.0015).scale(std.f32.clamp(q.life*3.0,0.0,1.0)))
+    }
+    // The scanner answers with light, not only a beep.
+    let bright = if (s.note == N_SCANNED || s.note == N_MEMBER || s.note == N_CORRECT) && age < 0.42 { 1.0-age/0.42 } else { 0.0f32 }
+    w.set_shown(d.flash,bright > 0.0)
+    if bright > 0.0 {
+        let p = facing(scan_point(level).add(v(0.02,0.0,0.03)),f.head.pos)
+        place(mut w,d.flash,p)
+        let size = 0.32+0.5*(1.0-bright)
+        w.set_scale(d.flash,v(size,size,1.0))
+        w.set_color(d.flash,ink(TEAL,0.95*bright*bright))
+    }
+    d.sign(mut w,a,f.time,level,dt)
+    d.shelf(mut w,a,known,f,level,dt)
+    let _ = flat
+}
+
+/// One bulb for every right answer in a row. Ten and they chase each other round.
+fn Delight.sign(mut d: Delight, mut w: bxr.World, a: Ledger, time: f32, level: f32, dt: f32) {
+    let on = a.mode != M_NIGHTMARE && a.mode != M_ASMR && a.mode != M_ARCADE
+    w.set_shown(d.roll,on)
+    if !on { return }
+    w.set_pos(d.roll,roll_pose().pos.add(v(0.0,level,0.0)))
+    d.pop = std.f32.max(0.0,d.pop-dt*1.9)
+    let n = if a.power == 0 { 0i32 } else { low(a.streak,BULBS.to_i32()) }
+    let chase = n >= BULBS.to_i32()
+    let beat = (time*9.0).to_i32()
+    let state = n*100+(if chase || d.pop > 0.0 { beat%100 } else { 0 })
+    if state == d.lit { return }
+    d.lit = state
+    for i in 0..BULBS {
+        let k = i.to_i32()
+        let lit = k < n && !(chase && (k+beat)%3 == 0)
+        let newest = k == n-1 && d.pop > 0.0
+        w.set_color(d.bulbs[i],ink(if !lit || (newest && beat%2 == 0) { 0x4a3440 } else if chase { GOLD } else { 0xffb648 }))
+        w.set_scale(d.bulbs[i],math.Vec3.splat(if newest { 0.03+0.022*d.pop } else { 0.03 }))
+    }
+}
+
+fn Delight.shelf(mut d: Delight, mut w: bxr.World, a: Ledger, known: i32, f: bxr.input.Frame, level: f32, dt: f32) {
+    let new = known & ~d.owned
+    if new != 0 && a.phase == P_RECEIPT && a.guest >= 0 && (new & (1i32 << a.guest)) != 0 {
+        d.fresh = a.guest
+        d.way = 0.0
+        d.burst(v(0.02,1.04+level,-0.42),26,2.0,0.55)
+    }
+    d.owned = known
+    // It waits on the counter until they have gone, then takes its place among the others.
+    if d.fresh >= 0 && (a.phase != P_RECEIPT || d.way > 0.0) { d.way += dt/1.5 }
+    let counter = at(0.03,0.968+level,-0.43,0.1)
+    for i in 0..PATRONS {
+        let have = (known & (1i32 << i.to_i32())) != 0 && a.mode != M_NIGHTMARE
+        w.set_shown(d.gifts[i],have)
+        if !have { continue }
+        let home = keepsake_home(i)
+        let size = 1.85f32
+        if i.to_i32() == d.fresh {
+            let t = std.f32.clamp(d.way,0.0,1.0)
+            let e = t*t*(3.0-2.0*t)
+            let p = bxr.input.Pose { pos: counter.pos.lerp(home.pos,e), rot: counter.rot.slerp(home.rot,e) }
+            // Up and over the clerk's shoulder, never through their head.
+            p.pos.y += std.f32.sin(e*PI)*0.75
+            p.pos.x -= std.f32.sin(e*PI)*0.55
+            place(mut w,d.gifts[i],p)
+            size = 1.15+0.7*e+(if t == 0.0 { 0.05*std.f32.sin(f.time*3.0) } else { 0.0 })
+            if d.way >= 1.0 { d.fresh = -1 }
+        } else { place(mut w,d.gifts[i],home) }
+        w.set_scale(d.gifts[i],math.Vec3.splat(size))
+    }
+}

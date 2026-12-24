@@ -1,6 +1,7 @@
-import { Action as A, Note as N, Phase as P, Status as S, Mode as M, Hand as H, Media as F, Upgrade as U, Incident as E, forSale, wholesale, upgradePrices, upgradeYears } from '../../content/contract.js'
+import { giftAt, Action as A, Note as N, Phase as P, Status as S, Mode as M, Hand as H, Media as F, Upgrade as U, Incident as E, forSale, wholesale, upgradePrices, upgradeYears } from '../../content/contract.js'
 import { era } from '../../content/campaigns.js'
 import { products, quantity, people } from '../../content/people.js'
+import { stories } from '../../content/stories.js'
 import { cash,code,meta,handling,format,condition,incidents,daily } from './dialogue.js'
 import { button,nav,action,main,page,mediaItems } from './commands.js'
 const upgrades=[
@@ -202,7 +203,8 @@ export function office(g,id,arg) {
       }),'REGULARS')
     case 'member': {
       const m=s.members[arg]
-      return page(people[arg].name,'Age '+people[arg].age+' · '+m.visits+' rentals · '+m.points+' loyalty stamps · '+cash(m.debt)+' due. Last rental was '+(catalog[m.liked]?.title??'never recorded')+'.',
+      return page(people[arg].name,'Age '+people[arg].age+' · '+m.visits+' rentals · '+m.points+' loyalty stamps · '+cash(m.debt)+' due. Last rental was '+(catalog[m.liked]?.title??'never recorded')+'.'+
+        (m.visits?'\nLast heard: '+stories[arg].word[Math.min(m.visits,6)-1]:'')+(m.visits>=giftAt?'\nOn your shelf: '+stories[arg].gift+'.':''),
         [arg===a.guest&&!a.card&&main(g,'Scan member card',A.CARD),arg===a.guest&&a.due>0&&action(g,'Waive fee',A.WAIVE),nav(g,'Member list','members')],'NO. '+(10934+arg))
     }
     case 'shelves': {

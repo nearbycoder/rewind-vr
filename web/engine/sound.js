@@ -143,6 +143,29 @@ export class Mixer {
     this.place(out,at,1.2,.45)
     rub.start(now,Math.random()*.08,.15);body.start(now);body.stop(now+.15)
   }
+  // A small struck bar, like the display cabinet of a toy shop. `step` climbs a scale that has no wrong notes,
+  // so a job done in the right order plays a tune.
+  chime(step,volume=.3,at=null,wait=0){
+    if(!this.enabled||!this.volume)return
+    const c=this.ctx,now=c.currentTime+wait,out=c.createGain(),n=Math.max(0,Math.round(step))
+    const f=392*2**(([0,2,4,7,9][n%5]+12*Math.floor(n/5))/12)
+    for(const [times,level,length] of [[1,1,.75],[2,.24,.4],[2.76,.17,.16],[5.4,.06,.07]]){
+      const o=c.createOscillator(),env=c.createGain()
+      o.frequency.value=f*times
+      env.gain.setValueAtTime(0,now)
+      env.gain.linearRampToValueAtTime(level,now+.004)
+      env.gain.exponentialRampToValueAtTime(.0008,now+length)
+      o.connect(env).connect(out)
+      o.start(now);o.stop(now+length+.02)
+    }
+    out.gain.value=volume*.5
+    this.place(out,at??this.hand,1.3,.8)
+  }
+  // The little tunes for something worth celebrating, and one for something that was not it.
+  flourish(kind,lift=0){
+    const tunes={match:[[0,0],[2,.085],[4,.17],[7,.27]],perfect:[[4,0],[5,.07],[7,.14],[9,.21],[12,.33]],gift:[[2,0],[5,.16],[4,.32],[7,.48],[9,.7]],open:[[0,0],[3,.12],[5,.24]]}
+    for(const [note,wait] of tunes[kind]??[])this.chime(note+Math.min(5,lift),.34,null,wait)
+  }
   // Nobody in the shop speaks a real language. Everyone has their own pitch, pace and mouth, and questions rise.
   // Returns how many seconds they go on for.
   speak(who,text,at){
@@ -261,8 +284,12 @@ export class Mixer {
     this.loop('rain',on)
     if(!on)this.loop('rewind',false)
   }
-  frame(dt,a) {
+  // `left` is how much of the tape is still to come back, from 1 to 0.
+  frame(dt,a,left=0) {
     this.loop('rewind',Boolean(a.motor && a.power && this.room))
+    // The motor climbs as the reel empties, then the brake catches it.
+    const motor=this.loops.get('rewind')?.source
+    if(motor)motor.playbackRate.setTargetAtTime(left<.06?.8:.84+.78*(1-left),this.ctx.currentTime,.05)
     if(!this.room || !this.enabled || !this.ambience)return
     this.timer-=dt
     if(this.timer<0){this.timer=47+Math.random()*68;this.play('thunder',this.ambience*.74)}

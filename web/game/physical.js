@@ -2,6 +2,7 @@ import { Spot as Z, Status as S, Phase as P, Mode as M, Media as F, Hand as H, A
 import { products } from '../../content/people.js'
 import { cursed } from '../../content/nightmare.js'
 import { cash,format,short,meta } from './dialogue.js'
+import { keepsake } from './clerk.js'
 
 const labels={
   [Z.CUSTOMER]:'Talk to customer',[Z.RETURN]:'Return bin',[Z.SCANNER]:'Scan barcode',
@@ -28,6 +29,7 @@ export const tag=(g,spot,arg)=>{
   if(spot===Z.CUSTOMER && a.phase===P.RECEIPT)return 'Next customer'
   if(spot===Z.SCANNER && a.selected<0)return 'Scan membership'
   if(spot===Z.REGISTER && a.scanned && a.card)return 'Collect '+cash(s.total)
+  if(spot===Z.KEEPSAKE){const {text,sub}=keepsake(s,arg);return text+' · '+sub}
   if(spot===Z.DISPLAY)return arg?'Staff picks':'Promo stand'
   return labels[spot]??''
 }
@@ -96,6 +98,7 @@ export function physical(g,spot,arg,edge) {
     case Z.KIT:if(t&&a.hand===H.OUTSIDE)act(a.checked?A.REPAIR:A.INSPECT,t.damage);else view('case');break
     case Z.TV:g.watch('video');break
     case Z.PC:view('manager');break
+    case Z.KEEPSAKE:g.goto('member',arg);break
     case Z.PHONE:if(act(A.PHONE))view('phone');break
     case Z.MODEM:act(A.CONNECT);break
     case Z.SECURITY:g.watch('camera');break

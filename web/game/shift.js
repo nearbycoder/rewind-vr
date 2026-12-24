@@ -1,7 +1,8 @@
-import { Action as A, Note as N, Phase as P, Mode as M, Hand as H, Media as F, Status as S, Spot as Z } from '../../content/contract.js'
+import { giftAt, Action as A, Note as N, Phase as P, Mode as M, Hand as H, Media as F, Status as S, Spot as Z } from '../../content/contract.js'
 import { byId } from '../../content/campaigns.js'
 import { layout } from '../../content/layout.js'
-import { products } from '../../content/people.js'
+import { products,people } from '../../content/people.js'
+import { stories } from '../../content/stories.js'
 import { Book,download,prefs,score,slot,write } from '../engine/saves.js'
 import { Mixer } from '../engine/sound.js'
 import { games,createGame } from '../arcade/games.js'
@@ -12,9 +13,11 @@ import { Electronics } from './electronics.js'
 import { menu } from './menu.js'
 import { available } from './commands.js'
 import { fetching } from './clerk.js'
+import { Notes } from './notes.js'
 
 const modesThatPause=new Set(['menu','settings','fit','help','lesson','switch','restart','modes'])
 const framesThatOpen=new Set([N.WON,N.CLOSED])
+const steps=new Set([N.OPENED,N.REMOVED,N.CHECKED,N.FIXED,N.LOADED,N.EJECTED,N.PACKED,N.SEALED,N.REWOUND])
 const stationTour=[7,1,2,3,4,5,8,9,0]
 const tourText=[
   'Step behind the till. The card, scanner, rewinder and dot-matrix printer all work.',
@@ -74,6 +77,8 @@ export class Shift {
     this.electronics=new Electronics(host)
     this.ui.attach(this)
     this.applySettings()
+    this.notes=new Notes(this)
+    this.notes.labels()
     this.mix.inside(true)
     this.setScene()
     if(this.intro.year===1988 && !this.tour && this.s.a.start_year!==1988 && campaign.id==='career')this.show('restart',{...campaign,year:1988})
@@ -182,6 +187,33 @@ export class Shift {
     this.applySettings()
     this.refresh()
   }
+  // Settings the game changes by itself.
+  keep(){write('settings',this.settings)}
+  hush(){this.messageUntil=0;this.message='';this.ui.notify(this)}
+  // Hand tracking, with no controllers to squeeze.
+  get bare(){return Boolean(this.host.xr&&[...this.host.xr.session.inputSources??[]].some(s=>s.hand))}
+  // Looking after a tape plays a rising tune, one note a step, and ends with a flourish if nothing was skipped.
+  handled(n,id){
+    if(this.chain?.id!==id)this.chain={id,n:0}
+    if(steps.has(n))this.mix.chime(this.chain.n++,.24)
+    else if((n===N.FILED||n===N.PARKED)&&this.chain.n>2){
+      this.mix.flourish('perfect')
+      for(const hand of [0,1])this.host.haptic(.5,60,hand)
+      this.chain=null
+    }else if(n===N.FILED)this.mix.chime(4,.26)
+  }
+  // The right film, a stamped card, a paid bill, and now and then a present.
+  rung(n){
+    const {a,members}=this.s
+    if(n===N.SCANNED||n===N.CORRECT){
+      this.mix.flourish('match',Math.max(0,a.streak-(n===N.CORRECT?1:0)))
+      for(const hand of [0,1])this.host.haptic(.55,45,hand)
+    }else if(n===N.MEMBER)this.mix.chime(3,.2)
+    else if((n===N.PAID||n===N.REFUSED)&&members[a.guest]?.visits===giftAt){
+      this.mix.flourish('gift')
+      return people[a.guest].name+' left you something: '+stories[a.guest].gift.toLowerCase()+'. It’s going on the shelf behind you.'
+    }
+  }
   toast(str,bad=false){
     if(!str)return
     this.message=str
@@ -254,8 +286,10 @@ export class Shift {
     if(this.tour)return false
     const {s}=this,{a}=s
     const was=a.phase,oldGuest=a.guest,prev=a.selected
+    const item=a.selected
     const n=s.act(op,x,y)
     const bad=!!warnings[n]
+    if(!bad)this.handled(n,item>=0?item:x)
     this.mix.action(op,n,x)
     this.host.haptic(bad?.15:n===N.PAID?.76:.48,bad?100:n===N.PAID?70:37)
     let info=bad?warnings[n]:feedback[n]
@@ -270,7 +304,11 @@ export class Shift {
     if(op===A.ASK||op===A.NEXT)this.answer=-1
     if(prev!==a.selected || a.hand>H.OUTSIDE || n===N.SEALED){this.zoomed=false;this.spin=0}
     if(op===A.SCAN||op===A.CHOOSE){this.zoomed=false;this.spin=0}
+    const special=bad?'':this.rung(n)
+    if(special)this.present={at:this.host.time+(n===N.PAID?1.2:.2),text:special}
+    // Whatever the last message was about is over once the shop moves on.
     if(info)this.toast(info,bad)
+    else if(a.phase!==was)this.hush()
     this.book.dirty=true
     this.electronics.update(true)
     if(n===N.PLAYING && a.hand===H.CONSOLE){

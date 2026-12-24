@@ -39,6 +39,12 @@ The ledger is a flat list of 32-bit integers. [content/contract.js](../content/c
 - `notepad`, `speech` and `label` in `clerk.js` write the notepad, the customer’s bubble and the line above the hand.
 - [tests/e2e/hands.mjs](../tests/e2e/hands.mjs) moves emulated hands in metres, with an arm’s-length limit, and fails if a menu opens during the job.
 
+## Showing a new clerk the job
+
+`Clerk.lesson` in [game/delight.blood](../game/delight.blood) works out the next step from what is on the counter and in the hands, so there is no script to fall out of step. A gold arrow points at the thing and `Clerk.teach` keeps it there until the step is done. The words are in [web/game/lessons.js](../web/game/lessons.js), under the same code numbers. Once a part of the job has been done, its bit is set in `settings.learned` and the arrow only returns after a long pause. Turning off hints turns it off. The horror campaign never shows it.
+
+The same file holds what happens when something goes well: the paper stars, the bulbs over the counter TV that count the streak, and the keepsakes.
+
 ## People, light and sound
 
 [game/visitors.blood](../game/visitors.blood) walks customers in from the street or out of the aisles, stands them at the counter and sees them out. One more person browses the shelves. The ledger still decides who is next. In a headset, nothing is laid on the counter until the customer gets there. The flat game never waits for them.

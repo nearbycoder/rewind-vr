@@ -1,10 +1,12 @@
 // Headset play. Blood watches the clerk's hands and reports what they did. Every report ends in the same
 // rule the flat game uses. The other half of this file is what a clerk would know at a glance:
 // the notepad by the till, what the customer is saying, and a few words above the working hand.
-import { Deed as D, Key as K, Item as I, Cue as C, Action as A, Note as N, Phase as P, Mode as M, Hand as H, Media as F, Status as S, Spot as Z, Incident as E } from '../../content/contract.js'
+import { giftAt, Deed as D, Key as K, Item as I, Cue as C, Action as A, Note as N, Phase as P, Mode as M, Hand as H, Media as F, Status as S, Spot as Z, Incident as E } from '../../content/contract.js'
 import { people,products,questions,pitch,rejection } from '../../content/people.js'
 import { cursed } from '../../content/nightmare.js'
-import { cash,clock,clue,dialogue,alertFor } from './dialogue.js'
+import { cash,clock,clue,dialogue,alertFor,greeting,gossip } from './dialogue.js'
+import { stories } from '../../content/stories.js'
+import { learned,SALE,RETURN,DOOR,WALK } from './lessons.js'
 import { warnings } from './feedback.js'
 
 const sounds={[C.PICKUP]:'pickup',[C.PUTDOWN]:'putdown',[C.CLICK]:'button',[C.TEAR]:'tear',[C.CARD]:'card',
@@ -40,7 +42,7 @@ function take(g,id,quiet=true){
 }
 
 function twice(g,key,ask,run){
-  if(g.confirm?.key===key&&g.host.time<g.confirm.until){g.confirm=null;run();return}
+  if(g.confirm?.key===key&&g.host.time<g.confirm.until){g.confirm=null;g.hush();run();return}
   g.confirm={key,until:g.host.time+8}
   g.toast(ask,true)
 }
@@ -59,7 +61,7 @@ function press(g,key){
     else if(a.phase>=P.CLOSED)g.toast('The door is locked. Flip the sign to open.')
     else if(a.guest>=0)g.talking=2.4
   }else if(key===K.SIGN){
-    if(a.phase===P.CLOSED)g.act(A.BEGIN)
+    if(a.phase===P.CLOSED){g.act(A.BEGIN);learned(g,DOOR)}
     else if(a.phase===P.FINISHED)g.toast('Final night. The full report is on the office PC.')
     else if([M.ASMR,M.ARCADE,M.NIGHTMARE].includes(a.mode))g.toast('The sign has been stuck on OPEN for years.')
     else if(a.tonight<a.quota&&!s.free)twice(g,'sign',(a.quota-a.tonight)+' more customers tonight. Flip again to close early.',()=>g.act(A.END))
@@ -119,6 +121,7 @@ export function perform(g,sig){
     case D.TAKE:
       g.mix.play('pickup',.8);pulse(.42,24)
       if(a.mode===M.NIGHTMARE&&a.special<0&&a.selected<0&&a.spooky===1){found(g);break}
+      if(y)learned(g,WALK)
       take(g,x)
       break
     case D.LID:
@@ -183,11 +186,12 @@ export function perform(g,sig){
     case D.GIVE:
       g.mix.play('card',.6);pulse(.5,40)
       g.talking=2.2
+      learned(g,SALE,2)
       if(full(a)){g.gone=a.served+a.missed;g.toast('That was the last one tonight. Flip the sign to close up.')}
       else g.after={at:g.host.time+1.1,run:()=>nextCustomer(g)}
       g.refresh()
       break
-    case D.PARK:if(take(g,x,false))g.act(A.PARK);break
+    case D.PARK:if(take(g,x,false)&&g.act(A.PARK))learned(g,RETURN);break
     case D.PUT_BACK:
       g.mix.play(y?'shelve':'putdown',.8)
       if(a.selected===x&&a.phase!==P.RETURN&&a.hand===H.CLOSED&&!a.scanned){s.act(A.PUT_DOWN);g.refresh()}
@@ -228,6 +232,8 @@ export function notepad(g){
   else if(a.phase===P.CLOSED){
     head='Closed • '+a.year
     sub=cash(a.prev_income-a.prev_cost)+' tonight. '+cash(a.cash)+' in the till'
+    const word=gossip(s)
+    if(word)rows.push(row('Next Friday: '+word.text))
     rows.push(row('Order stock on the office PC'),row('Flip the sign to OPEN'))
   }else if(!a.power){
     head='Power’s out!';sub='Everything on the counter is dead'
@@ -303,7 +309,13 @@ export function speech(g){
   if(a.verified&&s.rated)return {name:'Nico',text:'So my library card doesn’t make me seventeen?'}
   if(a.hints)return {name:p.name,text:clue(s)}
   if(a.attempts)return {name:p.name,text:rejection[a.attempts-1]+' '+clue(s)}
-  return {name:p.name,text:(a.mode===M.CHALLENGE?'':(s.members[a.guest].visits?p.again:p.hello)+' ')+clue(s)}
+  return {name:p.name,text:(a.mode===M.CHALLENGE?'':greeting(s)+' ')+clue(s)}
+}
+
+// A name under every gap on the shelf, and something worth hearing about the ones that are filled.
+export function keepsake(s,i){
+  const have=s.members[i].visits>=giftAt
+  return have?{text:stories[i].gift,sub:stories[i].about}:{text:people[i].name,sub:s.members[i].visits?'Seems to like it here':'Hasn’t been in yet'}
 }
 
 const spots={
@@ -342,6 +354,7 @@ export function label(g){
   if(kind===Z.BOX)return {text:a.hand===H.OPEN?'Close the lid':'Case'}
   if(kind===Z.TAPE&&t)return {text:'Take the '+mediaName(t)}
   if(kind===Z.HAND)return {text:holding[arg]??''}
+  if(kind===Z.KEEPSAKE)return keepsake(s,arg)
   if(kind===Z.ARCADE)return {text:'Grab to play'}
   if(kind===Z.MERCH)return {text:s.has(8)?'T-shirts and figures':'Merch. Needs the boutique upgrade'}
   return spots[kind]?{text:spots[kind]}:null

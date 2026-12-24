@@ -85,6 +85,8 @@ struct Desk {
     keys: Vec<bxr.Entity>
     bubble: bxr.Entity
     caption: bxr.Entity
+    arrow: bxr.Entity
+    tip: bxr.Entity
     halos: Vec<bxr.Entity>
     zones: Vec<Zone>
     pressed: [f32; 8] = [0.0; 8]
@@ -132,9 +134,11 @@ fn Desk.new(mut w: bxr.World, k: Kit) -> Desk {
     group_all(mut w,root,first)
     let bubble = k.image(mut w,k.bubble,bxr.input.Pose.IDENTITY,0.92,0.46)
     let caption = k.image(mut w,k.caption,bxr.input.Pose.IDENTITY,0.3,0.075)
+    let arrow = part(mut w,k.cone,k.lamp,bxr.input.Pose.IDENTITY,v(0.042,0.07,0.042),0xd98a10)
+    let tip = k.image(mut w,k.tip,bxr.input.Pose.IDENTITY,0.36,0.09)
     let halos = Vec<bxr.Entity>.new()
     for _ in 0..HALOS { halos.push(k.bloom(mut w,bxr.input.Pose.IDENTITY,0.3,0.4,GOLD,0.5)) }
-    Desk { root, note, bell, sign, keys, bubble, caption, halos, zones }
+    Desk { root, note, bell, sign, keys, bubble, caption, arrow, tip, halos, zones }
 }
 
 /// Keys sink when pressed and the sign swings round to show the state of the door.

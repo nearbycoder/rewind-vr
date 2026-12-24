@@ -54,6 +54,7 @@ struct Kit {
     rod: bxr.MeshId
     ball: bxr.MeshId
     hoop: bxr.MeshId
+    cone: bxr.MeshId
     paint: bxr.MaterialId
     plastic: bxr.MaterialId
     lamp: bxr.MaterialId
@@ -78,6 +79,7 @@ struct Kit {
     notepad: bxr.MaterialId
     caption: bxr.MaterialId
     labels: bxr.MaterialId
+    tip: bxr.MaterialId
 }
 
 fn picture(mut w: bxr.World, tex: u32, columns: f32 = 1.0, rows: f32 = 1.0, alpha: bool = false, repeat: bool = false) -> bxr.MaterialId {
@@ -95,6 +97,7 @@ fn Kit.new(mut w: bxr.World) -> Kit {
     let rod = w.mesh(bxr.geo.cylinder(0.5,1.0,14))
     let ball = w.mesh(bxr.geo.icosphere(0.5,1))
     let hoop = w.mesh(bxr.geo.torus(0.44,0.06,20,6))
+    let cone = w.mesh(bxr.geo.cone(0.5,1.0,12))
     let paint = w.material(bxr.Material { roughness: 0.68 })
     let plastic = w.material(bxr.Material { flags: bxr.abi.MATF_ROUND, roughness: 0.33 })
     let lamp = w.material(bxr.Material { shade: bxr.abi.SHADE_UNLIT, color: math.Vec3.splat(5.0) })
@@ -122,9 +125,10 @@ fn Kit.new(mut w: bxr.World) -> Kit {
     let bubble = picture(mut w,18,1.0,1.0,true)
     let notepad = picture(mut w,19)
     let caption = picture(mut w,20,1.0,1.0,true)
-    let labels = picture(mut w,21,4.0,2.0)
-    Kit { pivot, cube, soft, sheet, rod, ball, hoop, paint, plastic, lamp, glass, jackets, signs, decals,
-        carpet, street, video, arcade, terminal, panel, camera, closeup, portal, ghost, shadow, receipt, aisle, bubble, notepad, caption, labels }
+    let labels = picture(mut w,21,4.0,6.0)
+    let tip = picture(mut w,22,1.0,1.0,true)
+    Kit { pivot, cube, soft, sheet, rod, ball, hoop, cone, paint, plastic, lamp, glass, jackets, signs, decals,
+        carpet, street, video, arcade, terminal, panel, camera, closeup, portal, ghost, shadow, receipt, aisle, bubble, notepad, caption, labels, tip }
 }
 
 fn part(mut w: bxr.World, mesh: bxr.MeshId, mat: bxr.MaterialId, p: bxr.input.Pose, size: math.Vec3, color: u32, param: f32 = 0.0) -> bxr.Entity {

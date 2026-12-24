@@ -205,3 +205,40 @@ test('WebXR • an ID is checked by eye, a snack is set on the mat, and a tape i
   await frames(4)
   await noMenus(ctx)
 })
+
+test('WebXR • a new clerk is shown each step until they have done it, and the third visit brings a keepsake',async t=>{
+  const ctx=await session(t,small),{page,state,frames}=ctx
+  await clockIn(ctx)
+  // Bea has been in twice before.
+  await page.evaluate(()=>{const s=shift.s,save=s.save();save.data[2+Object.keys(s.a).length+5+1]=2;if(!s.restore(save))throw Error('restore');shift.refresh()})
+  await arrival(ctx)
+  const on=code=>wait(page,code=>shift.host.sense[40]===code,code)
+  await on(1)
+  assert.equal(await page.evaluate(()=>shift.settings.learned),0)
+  await page.waitForTimeout(700)
+  assert.equal(await page.evaluate(()=>shift.host.sense[40]),1,'it waits for the clerk')
+  const {target}=await state(),box=(await caseOf(ctx,target)).index
+  await grab(ctx,'right',box)
+  await on(2)
+  await carry(ctx,'right',box,scanner,{within:.03})
+  await on(3)
+  assert.equal((await state()).phase,P.APPROVED)
+  // The two that were not wanted are gathered up again.
+  await wait(page,([target,n])=>arms.things().slice(0,n).filter(t=>t.id>=0).every(t=>t.id===target),[target,I.TAPE])
+  // It takes two sales to be trusted with it, and this is the second.
+  await page.evaluate(()=>{shift.practice={1:1}})
+  await serve(ctx)
+  assert.ok(await page.evaluate(()=>shift.settings.learned&1),'a whole sale has been learned')
+  assert.equal(await page.evaluate(()=>shift.s.members[1].visits),3)
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.endsWith('settings')))).learned&1),1,'and that is remembered')
+  await frames(4)
+  await noMenus(ctx)
+})
+
+test('WebXR • Nightmare mode has no guide, no guests bearing gifts and no roll sign',async t=>{
+  const ctx=await session(t,small),{page,frames}=ctx
+  await clockIn(ctx,'metaQuest3','mode=nightmare')
+  await frames(40)
+  assert.equal(await page.evaluate(()=>shift.host.sense[40]),0)
+  await noMenus(ctx)
+})
