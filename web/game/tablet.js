@@ -89,7 +89,7 @@ export class Tablet {
     this.project()
   }
   project() {
-    if(!this.g.projection)return
+    if(!this.g.projection||this.g.media==='game')return
     this.c.drawImage(this.g.projection,128,77,768,576)
     this.upload()
   }
@@ -98,8 +98,8 @@ export class Tablet {
     const {g,c}=this
     this.targets=[]
     box(c,0,0,1024,768,ink)
-    if(g.media)return this.video()
-    if(!g.sheet || !g.panel){this.upload();return}
+    if(g.media&&g.media!=='game')return this.video()
+    if(!g.sheet || !g.panel){this.idle();return}
     const {buttons,pages,current}=paged(g.panel,g.sheet)
     const {sheet,s:{a}}=g
     const tiny=g.settings.large?28:24
@@ -136,9 +136,42 @@ export class Tablet {
       this.key('Next ›',300,580,144,55,()=>g.ui.changePage(1))
     }
     if(g.message)wrap(c,g.message,pages>1?460:26,610,pages>1?536:976,2,24,g.warning?pink:aqua)
-    const bottom=[['Counter','guide'],['Office','manager'],['Aisles','travel'],['Menu','menu']]
+    const bottom=g.clipboard?[['Resume','guide'],['Go to','travel'],['Settings','settings'],['Menu','menu']]:
+      [['Log off','guide'],['Office','manager'],['Orders','orders'],['Report','report']]
     bottom.forEach(([name,id],i)=>this.key(name,19+249*i,668,237,79,()=>g.goto(id)))
     this.upload()
+  }
+  // What the office PC shows until somebody sits down at it. Touch anywhere to sign in.
+  idle(){
+    const {g,c}=this,{a}=g.s
+    this.target(0,0,1024,768,()=>g.goto('manager'))
+    box(c,0,0,1024,768,'#0b5a73')
+    box(c,0,704,1024,64,'#b9bdc6')
+    box(c,12,714,176,44,'#d9dce3',3)
+    type(c,'■ START',28,748,150,34,'#17193a','VT323')
+    type(c,'$'+(a.cash/100).toFixed(2)+'   '+a.year,790,748,222,34,'#17193a','VT323')
+    box(c,212,214,600,300,'#c9ccd3',4)
+    box(c,220,222,584,46,'#142963')
+    type(c,'BK/R STORE MANAGER 3.1',236,256,540,32,cream,'VT323')
+    type(c,'Orders, upgrades, prices,',256,338,520,44,'#17193a','VT323')
+    type(c,'members and closing reports.',256,384,520,44,'#17193a','VT323')
+    box(c,366,424,292,62,'#142963',4)
+    type(c,'TOUCH TO SIGN IN',396,466,250,40,gold,'VT323')
+    this.upload()
+  }
+  at(sig){
+    const x=sig[3]*1024,y=sig[4]*768
+    return this.targets.findIndex(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)
+  }
+  hover(sig){
+    const id=sig[0]===Z.XR_KEY?this.at(sig):-1
+    if(id!==this.hot){this.hot=id;this.paint()}
+  }
+  tap(g,sig){
+    const hit=this.targets[this.at(sig)]
+    if(!hit)return
+    g.mix.play('key',.5)
+    hit.run()
   }
   aim(g,sig){
     const x=sig[3]*1024,y=sig[4]*768

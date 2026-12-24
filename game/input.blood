@@ -2,9 +2,9 @@
 /// Coordinates, proximity, intersection and the prop's transform stay inside the XR world.
 namespace rewind
 
-// Keep the full 4:3 panel between a seated clerk and the scanner.
-const PAD_W: f32 = 0.776
-const PAD_H: f32 = 0.582
+// The clipboard, held close enough that it never ends up inside a monitor or a shelf.
+const PAD_W: f32 = 0.52
+const PAD_H: f32 = 0.39
 
 @derive(Copy)
 struct Probe {
@@ -119,25 +119,82 @@ struct Tools {
     beam: bxr.interact.Beam
     grip: bxr.Entity
     tips: Vec<bxr.Entity>
+    fingers: Vec<bxr.Entity>
+    side: f32
+    curl: [f32; 2] = [0.0; 2]
     poking: bool = false
 }
 
-fn Tools.new(mut w: bxr.World, k: Kit, look: bxr.interact.Look) -> Tools {
+fn Tools.new(mut w: bxr.World, k: Kit, look: bxr.interact.Look, right: bool) -> Tools {
+    // A glove, seen from the grip: -Z runs out past the thumb and the fingers hang down -Y.
     let grip = clock_base(mut w,k,bxr.input.Pose.IDENTITY)
     let start = w.slots()
-    let _ = k.box(mut w,at(0.0,-0.017,0.0,0.0,-0.48),v(0.045,0.111,0.043),INK,0.017)
-    let _ = k.box(mut w,at(0.0,0.021,-0.025,0.0,-0.48),v(0.067,0.052,0.073),NAVY,0.019)
-    let _ = k.lit(mut w,at(0.0,0.049,-0.038,0.0,-0.48),v(0.035,0.003,0.013),GOLD)
+    let side = if right { 1.0f32 } else { -1.0f32 }
+    let _ = k.box(mut w,at(side*0.021,0.006,0.012),v(0.029,0.082,0.086),CREAM,0.013)
+    let _ = k.box(mut w,at(side*0.021,0.066,0.028,0.0,0.32),v(0.047,0.058,0.066),COBALT,0.016)
+    let _ = k.box(mut w,at(side*0.021,0.044,0.021,0.0,0.32),v(0.051,0.012,0.07),GOLD,0.005)
+    let fingers = Vec<bxr.Entity>.new()
+    for _ in 0..10u64 { fingers.push(k.box(mut w,bxr.input.Pose.IDENTITY,v(0.018,0.018,0.04),CREAM,0.0085)) }
     group_all(mut w,grip,start)
     let tips = Vec<bxr.Entity>.new()
     for i in 0..bxr.abi.JOINT_COUNT { tips.push(k.orb(mut w,bxr.input.Pose.IDENTITY,math.Vec3.splat(0.019),if i%5==4 { TEAL } else { COBALT })) }
-    Tools { beam: bxr.interact.Beam.new(mut w, look), grip, tips }
+    Tools { beam: bxr.interact.Beam.new(mut w, look), grip, tips, fingers, side }
+}
+
+/// One finger bone from `a` to `b`, in the glove's own space.
+fn bone(mut w: bxr.World, e: bxr.Entity, a: math.Vec3, b: math.Vec3) {
+    let along = b.sub(a)
+    let size = w.scale(e)
+    w.set_pos(e,a.lerp(b,0.5))
+    w.set_scale(e,v(size.x,size.y,along.length()+0.016))
+    if along.length_sq() > 0.000001 { w.set_rot(e,math.Quat.from_rotation_arc(math.Vec3.Z,along.normalize_or_zero())) }
+}
+
+/// Fingers close with the grip and the index finger with the trigger. Until then it points where it will press.
+fn Tools.bend(mut t: Tools, mut w: bxr.World, dt: f32, act: bxr.interact.Actor) {
+    t.curl[0] = approach(t.curl[0],std.f32.max(act.grab.value,0.22),dt*22.0)
+    t.curl[1] = approach(t.curl[1],std.f32.max(act.select.value,act.grab.value*0.7),dt*22.0)
+    let s = t.side
+    for i in 0..4u64 {
+        let knuckle = v(s*0.021,-0.033,-0.024+i.to_f32()*0.0235)
+        let c = t.curl[if i == 0 { 1 } else { 0 }]
+        let bend = c*1.5
+        let first = v(-s*std.f32.sin(bend)*0.036,-std.f32.cos(bend)*0.036,0.0)
+        let more = bend*1.9
+        let last = v(-s*std.f32.sin(more)*0.03,-std.f32.cos(more)*0.03,0.0)
+        let joint = knuckle.add(first)
+        let tip = joint.add(last)
+        if i == 0 {
+            let point = act.grip.rot.conjugate().mul_vec3(act.tip.sub(act.grip.pos))
+            let k = std.f32.clamp(1.0-c*2.2,0.0,1.0)
+            joint = joint.lerp(knuckle.lerp(point,0.5).add(v(s*0.004,0.0,0.0)),k)
+            tip = tip.lerp(point,k)
+        }
+        bone(mut w,t.fingers[i*2],knuckle,joint)
+        bone(mut w,t.fingers[i*2+1],joint,tip)
+    }
+    let c = t.curl[0]
+    let root = v(s*0.014,0.018,-0.031)
+    let joint = root.add(v(-s*0.016*c,-0.008,-0.031))
+    bone(mut w,t.fingers[8],root,joint)
+    bone(mut w,t.fingers[9],joint,joint.add(v(-s*(0.004+0.024*c),-0.022,-0.017+0.012*c)))
+}
+
+/// Shows both hands on the shop floor. The ray appears only for something out of arm's reach that can be fetched.
+fn Game.gloves(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
+    let actors = bxr.interact.actors(g.tracker,f)
+    for i in 0..2u64 {
+        let b = g.clerk.reach[i]
+        let ray = b.kind != Z_NOTHING && !b.near && g.clerk.grip[i] < 0
+        let h = if ray { Hit { kind: b.kind, arg: b.arg, dist: b.score, at: b.at, normal: b.normal } } else { Hit {} }
+        g.tools[i].paint(mut w,f,i,actors[i],h,actors[i].active)
+    }
 }
 
 fn Tools.paint(mut tool: Tools, mut w: bxr.World, f: bxr.input.Frame, i: u64, act: bxr.interact.Actor, h: Hit, show: bool) {
     let bare = show && f.has_joints(i)
     w.set_shown(tool.grip,show && !bare)
-    if show && !bare { place(mut w,tool.grip,act.grip) }
+    if show && !bare { place(mut w,tool.grip,act.grip); tool.bend(mut w,f.dt,act) }
     for j in 0..tool.tips.len() {
         let e = tool.tips[j]
         w.set_shown(e,bare)
@@ -157,10 +214,10 @@ fn Tools.paint(mut tool: Tools, mut w: bxr.World, f: bxr.input.Frame, i: u64, ac
 
 fn Game.point(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
     let flat = f.mode == bxr.abi.MODE_FLAT
-    let pad = !flat && g.controls[2]>0.5
-    if pad && (!g.tablet || g.controls[12]>0.0 || f.head.pos.distance(w.pos(g.pad))>1.4 || f.head.pos.distance(w.pos(g.pad))<0.30) {
+    let pad = !flat && g.controls[2]>0.5 && g.controls[2]<1.5
+    if pad && (!g.tablet || g.controls[12]>0.0 || f.head.pos.distance(w.pos(g.pad))>1.4 || f.head.pos.distance(w.pos(g.pad))<0.24) {
         let frame = bxr.input.Pose { pos: f.head.pos, rot: math.Quat.from_rotation_y(bxr.input.heading(f.head)) }
-        place(mut w,g.pad,frame.compose(at(0.0,-0.079,-0.696,0.0,-0.112)))
+        place(mut w,g.pad,frame.compose(at(0.0,-0.06,-0.45,0.0,-0.112)))
     }
     g.tablet = pad
     w.set_shown(g.pad,pad)
@@ -175,10 +232,10 @@ fn Game.point(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
     for i in 0..2u64 {
         let act = actors[i]
         let hand = g.tracker.hands[i]
-        let free = (flat && i==1) || (!flat && act.active && (pad || !g.loco.busy[i]))
+        let free = (flat && i==1) || (pad && act.active)
         let q = Probe.new(f,act,g.controls[1]>0.5)
         let h = if free { g.trace(w,q,i) } else { Hit {} }
-        g.tools[i].paint(mut w,f,i,act,h,free && !flat)
+        if flat || pad { g.tools[i].paint(mut w,f,i,act,h,free && !flat) }
         let poke = free && h.near && !g.tools[i].poking && !act.grab.held && f.has_joints(i)
         g.tools[i].poking = h.near
         if !free { continue }
@@ -245,6 +302,7 @@ fn Game.point(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
     g.signal[15] = bxr.input.heading(f.head)
     g.signal[20] = g.room.omens.to_f32()
     g.signal[21] = g.room.stage.to_f32()
+    g.signal[18] = 0.0
     g.signal[16] = f.desktop.cursor.x
     g.signal[17] = f.desktop.cursor.y
 }

@@ -14,7 +14,7 @@ const sounds = {
   [N.TRACKED]:'phone', [N.CLOSED]:'doorClose', [N.BEGUN]:'door', [N.RESOLVED]:'key',
   [N.POPPED]:'popcorn', [N.GUMBALL]:'gum', [N.CALLED]:'answer', [N.ONLINE]:'modem',
   [N.POWER]:'power', [N.CAMERA]:'tracking', [N.FOUND]:'tracking', [N.WATCHED]:'tracking',
-  [N.WORLD]:'thunder', [N.HIGH_SCORE]:'arcade', [N.DECORATED]:'power', [N.DOWN]:'putdown',
+  [N.WORLD]:'thunder', [N.HIGH_SCORE]:'arcade', [N.DECORATED]:'power', [N.DOWN]:'putdown', [N.PARKED]:'putdown',
   [N.DECLINED]:'doorClose', [N.CORRECT]:'scan', [N.GAME]:'coin', [N.SET]:'button',
   [N.REWOUND]:'clunk', [N.STOPPED]:'clunk', [N.WON]:'doorClose'
 }

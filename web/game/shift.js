@@ -11,8 +11,9 @@ import { warnings,feedback } from './feedback.js'
 import { Electronics } from './electronics.js'
 import { menu } from './menu.js'
 import { available } from './commands.js'
+import { fetching } from './clerk.js'
 
-const modesThatPause=new Set(['menu','settings','help','lesson','switch','restart','modes'])
+const modesThatPause=new Set(['menu','settings','fit','help','lesson','switch','restart','modes'])
 const framesThatOpen=new Set([N.WON,N.CLOSED])
 const stationTour=[7,1,2,3,4,5,8,9,0]
 const tourText=[
@@ -49,9 +50,14 @@ export class Shift {
     this.input=null
     this.showStats=options.stats===true
     this.talking=0
+    // Headset only. The clipboard is the pause menu. Everything else lives on the office PC.
+    this.clipboard=false
+    this.cabinet=-1
+    this.gone=-1
+    this.after=null
   }
   get panel(){return this.stack.at(-1)}
-  get paused(){return this.tour||this.stack.some(p=>modesThatPause.has(p.id))}
+  get paused(){return this.tour||(!this.host?.xr||this.clipboard)&&this.stack.some(p=>modesThatPause.has(p.id))}
   init(host){
     this.host=host
     this.s=host.store
@@ -81,13 +87,14 @@ export class Shift {
   setScene(){
     this.zoomed=false;this.spin=0;this.answer=-1
     this.stack=[]
+    this.clipboard=false;this.gone=-1;this.after=null
     this.host.controls[18]=this.tour?1:0
     this.lastRealm=-1
     const {a}=this.s
     if(this.tour){this.station(0);return}
     this.host.go(a.mode===M.ARCADE?3:0)
     if(a.phase>=P.CLOSED)this.goto('report')
-    else if(a.mode===M.ARCADE)this.goto('games')
+    else if(a.mode===M.ARCADE&&!this.host.xr)this.goto('games')
     else this.refresh()
     this.electronics.update(true)
     if(!this.tour)this.save()
@@ -110,7 +117,6 @@ export class Shift {
     this.chooser=''
     this.setScene()
     this.mix.play('door')
-    if(this.host.xr)this.goto('guide')
     const query=new URLSearchParams({mode:next.id})
     history.replaceState(null,'','play.html?'+query)
   }
@@ -151,15 +157,23 @@ export class Shift {
   }
   applySettings(){
     const p=this.settings,h=this.host
-    if(h.seated!==p.seated){h.seated=p.seated;h.calibrated=false}
+    if(h.seated!==p.seated||h.tall!==p.tall/100){h.seated=p.seated;h.tall=p.tall/100;h.calibrated=false}
+    h.arm=p.arm/100
     h.controls[0]=p.height/100
-    h.controls[1]=+p.reach
+    h.controls[1]=[0,1.6,3.3,5][p.reach]
     h.controls[5]=+p.smooth
     h.controls[6]=p.turn
     h.maxScale=[.86,1.4,2][p.quality]??1.4
     h.resize()
     document.body.classList.toggle('large',p.large)
     this.mix.set(p.volume,p.rain)
+  }
+  // The host has measured the player. Runs inside a frame, before the shop is placed around them.
+  fitted(metres){
+    const tall=Math.max(-40,Math.min(60,Math.round(metres*100)))
+    this.host.tall=tall/100
+    this.set('tall',tall)
+    this.toast('Fitted. Your eyes are at the right height for the counter.')
   }
   set(key,val){
     this.settings[key]=val
@@ -187,6 +201,7 @@ export class Shift {
       }
     }
     this.quick=available(this).filter(Boolean)
+    if(!this.panel)this.clipboard=false
     this.sheet=this.panel?menu(this):null
     this.ui.render(this)
   }
@@ -199,7 +214,7 @@ export class Shift {
   }
   goto(id,arg){
     this.stack=[]
-    if(id==='guide'&&!this.host.xr){this.refresh();return}
+    if(id==='guide'){this.refresh();return}
     this.show(id,arg)
   }
   back(){
@@ -212,7 +227,18 @@ export class Shift {
     this.stack=[]
     this.refresh()
   }
+  // B, Y or a palm turned to the face. Whatever the office PC was showing is still there afterwards.
+  board(){
+    if(this.clipboard){this.close();return}
+    if(this.media)this.closeMedia()
+    this.stack=[]
+    this.clipboard=true
+    this.host.controls[12]=1
+    this.show('menu')
+  }
+  get fetch(){return fetching(this)}
   toggle(){
+    if(this.host.xr){this.board();return}
     if(this.media||this.panel)this.close()
     else this.show('guide')
   }
@@ -260,7 +286,7 @@ export class Shift {
     const {s}=this,{a}=s
     if(a.mode===M.CHALLENGE && !force){this.act(A.CHOOSE,id);return}
     if(this.act(A.PICK,id)){
-      if(force && !a.realm)this.host.go(0)
+      if(force && !a.realm && !this.host.xr)this.host.go(0)
       this.goto('guide')
     }
   }
@@ -299,10 +325,15 @@ export class Shift {
   changedXR(active){
     this.keys.clear()
     this.pads.clear()
+    if(this.media)this.closeMedia()
     this.host.controls[12]=1
+    this.clipboard=false
+    this.gone=-1
+    this.after=null
     this.ui.immersive(active)
-    if(active)this.goto(this.s.a.phase>=P.CLOSED?'report':'guide')
-    else this.close()
+    this.stack=[]
+    if(this.s.a.phase>=P.CLOSED)this.show('report')
+    else this.refresh()
   }
   async vr() {
     try{

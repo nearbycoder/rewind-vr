@@ -74,6 +74,10 @@ struct Kit {
     shadow: bxr.MaterialId
     receipt: bxr.MaterialId
     aisle: bxr.MaterialId
+    bubble: bxr.MaterialId
+    notepad: bxr.MaterialId
+    caption: bxr.MaterialId
+    labels: bxr.MaterialId
 }
 
 fn picture(mut w: bxr.World, tex: u32, columns: f32 = 1.0, rows: f32 = 1.0, alpha: bool = false, repeat: bool = false) -> bxr.MaterialId {
@@ -114,8 +118,13 @@ fn Kit.new(mut w: bxr.World) -> Kit {
     let shadow = picture(mut w,15,1.0,1.0,true)
     let receipt = picture(mut w,16)
     let aisle = picture(mut w,17,3.0,3.0)
+    // Painted by the page in a headset: speech, the clerk's notepad, object names, and printed key caps.
+    let bubble = picture(mut w,18,1.0,1.0,true)
+    let notepad = picture(mut w,19)
+    let caption = picture(mut w,20,1.0,1.0,true)
+    let labels = picture(mut w,21,4.0,2.0)
     Kit { pivot, cube, soft, sheet, rod, ball, hoop, paint, plastic, lamp, glass, jackets, signs, decals,
-        carpet, street, video, arcade, terminal, panel, camera, closeup, portal, ghost, shadow, receipt, aisle }
+        carpet, street, video, arcade, terminal, panel, camera, closeup, portal, ghost, shadow, receipt, aisle, bubble, notepad, caption, labels }
 }
 
 fn part(mut w: bxr.World, mesh: bxr.MeshId, mat: bxr.MaterialId, p: bxr.input.Pose, size: math.Vec3, color: u32, param: f32 = 0.0) -> bxr.Entity {

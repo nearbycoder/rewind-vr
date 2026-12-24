@@ -75,7 +75,7 @@ fn Room.restock(mut r: Room, mut w: bxr.World, s: Store) {
         let id = j.id % s.stock.len().to_i32()
         let state = s.stock[id.to_u64()].status
         let out = state == S_RENTED || state >= S_MISSING || id == a.selected
-        let empty = state == S_BIN || state == S_MISPLACED
+        let empty = state == S_BIN || state == S_MISPLACED || r.has_taken(id)
         w.set_shown(j.shell,!empty)
         w.set_shown(j.face,!empty)
         w.set_param(j.face,if j.omen >= 0 { j.omen.to_f32() } else { (id%384).to_f32() })
@@ -84,6 +84,32 @@ fn Room.restock(mut r: Room, mut w: bxr.World, s: Store) {
         w.set_param(j.sticker,if out { 3.0 } else { 5.0 })
         r.zones[j.zone].value = id
     }
+}
+
+fn Room.has_taken(r: Room, id: i32) -> bool {
+    for t in r.taken { if t == id { return true } }
+    false
+}
+
+/// Every copy needs a real gap to go back to. Late in the timeline the game aisle holds more titles than slots,
+/// so a missing title borrows the slot of its nearest neighbour in the alphabet. Returns true if it moved one.
+fn Room.make_slot(mut r: Room, s: Store, id: i32) -> bool {
+    let home = s.titles[id.to_u64()]
+    let label = rack_for(home.genre)
+    let best = -1i32
+    let gap = 100000i32
+    for i in 0..r.jackets.len() {
+        let j = r.jackets[i]
+        if j.rack != label { continue }
+        if j.id == id { return false }
+        let near = s.titles[j.id.to_u64()]
+        let d = high(near.rank-home.rank,home.rank-near.rank) + (if near.genre != home.genre { 3000 } else { 0 })
+        if d < gap && !r.has_taken(j.id) { gap = d; best = i.to_i32() }
+    }
+    if best < 0 { return false }
+    r.jackets[best.to_u64()].id = id
+    r.last_rev = 0
+    true
 }
 
 fn approach(a: f32, b: f32, k: f32) -> f32 { a + (b-a)*std.f32.clamp(k,0.0,1.0) }
@@ -129,10 +155,10 @@ fn Room.animate(mut r: Room, mut w: bxr.World, s: Store, f: bxr.input.Frame, con
     }
     let till = till_pose()
     let paid = a.phase == P_RECEIPT && a.last_total > 0
-    let drawer = local(till,0.0,0.072,if paid { 0.32 } else { 0.107 })
+    let drawer = local(till,0.0,0.072,if paid || r.till_open { 0.32 } else { 0.107 })
     glide(mut w,r.cash,drawer,dt*13.0)
     let print = local(till,0.407,0.249,0.063)
-    let height = approach(w.scale(r.paper).y,if paid { 0.221 } else { 0.034 },dt*4.8)
+    let height = approach(w.scale(r.paper).y,if paid && !r.torn { 0.221 } else { 0.034 },dt*4.8)
     w.set_scale(r.paper,v(0.121,height,1.0))
     w.set_pos(r.paper,print.point(v(0.0,height*0.46-0.049,0.0)))
     w.set_shown(r.beam,lit && ((s.note==N_SCANNED && age<0.28) || (s.note==N_MEMBER && age<0.16)))

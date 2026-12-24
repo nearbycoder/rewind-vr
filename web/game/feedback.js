@@ -21,7 +21,7 @@ export const warnings = {
   [N.FULL]:'Out of room. Try expanding the store.',
   [N.UNKNOWN]:'The terminal doesn’t recognize that entry.',
   [N.WRONG_ANSWER]:'The customer remembered it too late.',
-  [N.NO_POWER]:'Reset the breaker by the soda fridge.',
+  [N.NO_POWER]:'The power is out. Reset the breaker by the front windows.',
   [N.NEED_ID]:'Check the photo ID before renting to Nico.',
   [N.BAD_CODE]:'Check the code against your records.',
   [N.ALREADY]:'That’s already taken care of.',
@@ -59,5 +59,6 @@ export const feedback = {
   [N.ONLINE]:'Connected at 56 kbps',
   [N.EVENT]:'Booked for tonight',
   [N.HIGH_SCORE]:'New high score',
-  [N.DECORATED]:'Store colours updated'
+  [N.DECORATED]:'Store colours updated',
+  [N.PARKED]:'In the returns bin. Shelve it when you get a minute.'
 }

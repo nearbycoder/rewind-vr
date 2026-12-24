@@ -1,4 +1,5 @@
 // The published Blood XR modules. This host shares all state and input between a flat page and an XR session.
+import { stretch } from './arms.js'
 import * as abi from '../../vendor/blood-xr/host/abi.js'
 import { createGLRenderer } from '../../vendor/blood-xr/host/gl/renderer.js'
 import { createFlatControls } from '../../vendor/blood-xr/host/flat/controls.js'
@@ -29,6 +30,10 @@ export class Host {
     this.frames=0
     this.look=0
     this.station=0
+    // How the player's own body fits the shop, in metres, and how far their arms go.
+    this.tall=0
+    this.arm=1
+    this.seatLift=0
     this.maxScale=1.6
     this.loop=(now,frame)=>this.step(now,frame)
     this.onSize=()=>this.resize()
@@ -111,7 +116,7 @@ export class Host {
     this.go(this.station)
     if (this.running) this.raf=requestAnimationFrame(this.loop)
   }
-  haptic(strength=.4,ms=30){ this.xrInput?.pulse(this.signal[6]|0,strength,ms) }
+  haptic(strength=.4,ms=30,hand=this.signal[6]|0){ this.xrInput?.pulse(hand,strength,ms) }
   step(now,frame,preload=false) {
     const {x,canvas,xr,renderer}=this
     if ((!this.running&&!preload)||Boolean(frame)!==Boolean(xr))return
@@ -128,10 +133,15 @@ export class Host {
       if(xr&&!this.calibrated){
         // Move viewer and hands together once, never lift the player while they lean.
         const height=frame.getViewerPose(this.floorSpace)?.transform.position.y
-        const lift=this.seated && height>.5 && height<1.41 ? Math.min(.7,1.57-height) : 0
+        this.seatLift=this.seated && height>.5 && height<1.41 ? Math.min(.7,1.57-height) : 0
+        if(this.fitting){
+          // Eyes where the shop was built for them, whoever is wearing the headset.
+          this.fitting=false
+          if(height>.4&&height<2.4)this.view.fitted?.(1.57-height-this.seatLift)
+        }
+        const lift=this.seatLift+this.tall
         xr.space=lift?this.floorSpace.getOffsetReferenceSpace(new XRRigidTransform({x:0,y:-lift,z:0})):this.floorSpace
         this.xrInput.space=xr.space
-        this.seatLift=lift
         this.controls[12]=1
         this.calibrated=true
         pose=frame.getViewerPose(xr.space)
@@ -140,6 +150,7 @@ export class Host {
       if(xr){
         this.quality.update(now,pose)
         this.xrInput.write(frame,pose,x.input)
+        stretch(x.input,this.arm)
       } else this.flat.write(x.input,canvas.width,canvas.height,dt)
       x.input[abi.IN_TIME]=this.time
       x.input[abi.IN_DT]=dt

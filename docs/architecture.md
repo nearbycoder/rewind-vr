@@ -8,13 +8,13 @@ content/   Plain data: titles, people, campaigns, layout, tapes, shared constant
 game/      Blood: rental ledger, economy, incidents, hands, the room and its cast
    │  compiled to game.wasm. The same package builds natively for macOS and Android ARM64
 web/engine Host: Blood XR frame loop, WebGL2, WebXR input, saves, audio
-web/game   Commands, dialogue and menus, shown as HTML or on the headset panel
+web/game   Commands, dialogue and menus, shown as HTML or on the office PC
 web/arcade, web/cinema, web/art   Canvas games, previews and cover painting
 ```
 
 ## One set of rules
 
-Every input ends in `Store.act(op, x, y)` in [game/transactions.blood](../game/transactions.blood). A mouse click, a controller squeeze, a pinch, a keyboard shortcut and a panel button all send the same command. It returns a `Note` code that says what happened. The page never edits the ledger directly.
+Every input ends in `Store.act(op, x, y)` in [game/transactions.blood](../game/transactions.blood). A mouse click, a controller squeeze, a pinch, a keyboard shortcut and a tape pushed into a deck all send the same command. It returns a `Note` code that says what happened. The page never edits the ledger directly.
 
 The ledger is a flat list of 32-bit integers. [content/contract.js](../content/contract.js) names each field for both languages. A save is that list plus a version number. `Store.read` in [game/bridge.blood](../game/bridge.blood) checks every value before it replaces the live game, so a damaged or edited save is refused.
 
@@ -29,6 +29,15 @@ The ledger is a flat list of 32-bit integers. [content/contract.js](../content/c
 2. `update` in [game/main.blood](../game/main.blood) advances the clock, moves the player, animates the room and finds what the player is pointing at.
 3. The host reads the target back through `store_signal`. [web/game/runtime.js](../web/game/runtime.js) turns it into a command.
 4. Blood XR draws the instance list. Flat and XR views share it.
+
+## Two hands in a headset
+
+[game/clerk.blood](../game/clerk.blood) runs both hands: what they hold, what they touch and where things land. It never changes the ledger. It reports a `Deed` such as `SCAN`, `OUT` or `PAY`, one a frame, through `store_signal`. `perform` in [web/game/clerk.js](../web/game/clerk.js) turns each one into the action a mouse click would send. `Clerk.supply` then makes the counter agree with the ledger, so a refused action puts the object back.
+
+- To add something to pick up, give it an `Item` number in [content/contract.js](../content/contract.js), a body in `stock_room` and a rule in `let_go`.
+- To add a button, push a `Z_BUTTON` zone in `Desk.new` and handle its `Key` in `press`.
+- `notepad`, `speech` and `label` in `clerk.js` write the notepad, the customer’s bubble and the line above the hand.
+- [tests/e2e/hands.mjs](../tests/e2e/hands.mjs) moves emulated hands in metres, with an arm’s-length limit, and fails if a menu opens during the job.
 
 ## Keeping it fast
 

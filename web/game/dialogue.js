@@ -108,7 +108,7 @@ export function dialogue(s) {
   }
   if(a.mode===M.ASMR)return [held?.title??'A rainy evening',held?handling(s):'Pick another return to service, or simply browse the shelves.']
   if(a.mode===M.ARCADE)return ['Free play','Four games. Sixty seconds per credit. Set a local record.']
-  if(!a.power)return ['Power cut','The thunder knocked out the lights. Reset the breaker by the drinks cooler.']
+  if(!a.power)return ['Power cut','The thunder knocked out the lights. Reset the breaker by the front windows.']
   if(a.phase===P.RECEIPT){
     if(!a.last_grade)return [p.name,m?'I remembered! It was '+m.title+'. Maybe next week.':'I’ll try the shop down the street.']
     if(a.mode===M.CHALLENGE)return ['Correct • '+a.score+' pts',m.title+'. '+m.staff]

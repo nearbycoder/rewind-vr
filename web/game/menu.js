@@ -155,30 +155,46 @@ export function menu(g) {
       ],'STORE DIRECTORY')
     case 'settings': {
       const p=g.settings
-      const height=(p.height>0?'+':'')+p.height+' cm'
-      return page('Comfort & sound','Desk height '+height+'. Changes are saved on this device.',[
-        button('Lower counter',()=>g.set('height',Math.max(-21,p.height-5)),'−5 cm'),
-        button('Raise counter',()=>g.set('height',Math.min(19,p.height+5)),'+5 cm'),
-        toggle(g,'reach','Reach assist'),toggle(g,'smooth','Smooth walk','VR'),
+      return page('Comfort & sound','Changes are saved on this device.',[
+        nav(g,'Height and reach','fit','Fit the shop to your body'),
+        toggle(g,'fetch','Fetch from the aisles','VR',['Never','Some visits','Always']),toggle(g,'smooth','Smooth walk','VR'),
         toggle(g,'turn','Turning','VR',['Snap 30°','Snap 45°','Smooth']),
-        button('Recenter',()=>{g.host.calibrated=false;g.travel(g.host.station)},'Face station and reset eye height'),
-        toggle(g,'seated','Seated height assist','VR'),
+        button('Recenter',()=>{g.host.calibrated=false;g.travel(g.host.station)},'Back to your station, facing it'),
         button('Sound level',()=>g.set('volume',p.volume>=.99?0:Math.min(1,p.volume+.2)),Math.round(p.volume*100)+'% · cycle'),
         button('Rain & thunder',()=>g.set('rain',p.rain>=.99?0:Math.min(1,p.rain+.2)),Math.round(p.rain*100)+'% · cycle'),
-        toggle(g,'hints','Object labels'),toggle(g,'large','Large text'),toggle(g,'quality','Flat resolution','',['Economy','Auto','High']),
-        button('Reset height',()=>g.set('height',0),height)
+        toggle(g,'hints','Object labels'),toggle(g,'large','Large text'),toggle(g,'quality','Flat resolution','',['Economy','Auto','High'])
+      ],'PREFERENCES')
+    }
+    case 'fit': {
+      const p=g.settings,cm=n=>(n>0?'+':'')+n+' cm'
+      const step=(key,by,min,max)=>()=>g.set(key,Math.max(min,Math.min(max,p[key]+by)))
+      return page('Height and reach','You '+cm(p.tall)+' • Counter '+cm(p.height)+' • Arms '+p.arm+'%. '+(xr?'Sit or stand the way you’ll play, then press Fit to me.':'These apply in a headset. The counter height applies here too.'),[
+        button('Fit to me',()=>{
+          if(!g.host.xr){g.toast('Put the headset on first, then press this.',true);return}
+          g.host.fitting=true;g.host.calibrated=false
+        },'Measure and match the counter','main'),
+        button('Reset fit',()=>{for(const [k,v] of [['tall',0],['height',0],['arm',100],['reach',2]])g.settings[k]=v;g.set('reach',2)},'Back to normal'),
+        button('Make me taller',step('tall',5,-40,60),'+5 cm • now '+cm(p.tall)),button('Make me shorter',step('tall',-5,-40,60),'−5 cm • now '+cm(p.tall)),
+        button('Longer arms',step('arm',10,100,150),'+10% • now '+p.arm+'%'),button('Shorter arms',step('arm',-10,100,150),'−10% • now '+p.arm+'%'),
+        button('Raise counter',step('height',5,-21,19),'+5 cm • now '+cm(p.height)),button('Lower counter',step('height',-5,-21,19),'−5 cm • now '+cm(p.height)),
+        toggle(g,'reach','Grab from afar','',['Off','1.6 m','3.3 m','5 m']),toggle(g,'seated','Seated height assist','VR')
       ],'PREFERENCES')
     }
     case 'help':
-      return page('First shift',xr?'Point and pull the trigger or pinch. Squeeze a case to hold it, then release over a device. B or Y or a palm facing you shows the panel.':'Click a case to lift it. Drag over the scanner or use the prompts. Right-drag or swipe with two fingers to look. WASD moves. Press Q for the counter.',
+      return page('First shift',xr?'Reach out and squeeze to pick things up. Open your hand where they belong. The notepad by the till says what’s next. Left stick walks, right stick turns. B, Y or a palm facing you holds up this clipboard.':'Click a case to lift it. Drag over the scanner or use the prompts. Right-drag or swipe with two fingers to look. WASD moves. Press Q for the counter.',
         [nav(g,'Checkout','lesson','Rent a title',0),nav(g,'Returns','lesson','Rewind and repair',1),nav(g,'Moving','lesson','Seated play and XR',2),nav(g,'Management','lesson','The changing market',3),
           nav(g,'Goal','goal'),nav(g,'Settings','settings')],'CLERK TRAINING')
-    case 'lesson':return page(['Checkout','Returns','Moving','Management'][arg],[
+    case 'lesson':return page(['Checkout','Returns','Moving','Management'][arg],(xr?[
+      'Listen, then tap a question on the notepad if you need a hint. Pass the right case over the scanner, then their card. Check Nico’s photo first. Set a snack on the mat to sell it. Press TOTAL, put the cash in the drawer and hand the case across.',
+      'Hold the case in one hand and pull the lid with the other. Take the tape out and hold it up to look it over. Rub dirt off with a swab and free a jam with the pencil. Push it in the rewinder and press REWIND. Pack it, shut the lid and drop it in the returns bin or its gap on the shelf.',
+      'Left stick walks. Tilt the right stick to turn, or push it forward and let go to teleport. With bare hands, step around or use Go to on this clipboard. Too far to reach? Point and squeeze. Height and reach, in Settings, fits the shop to you.',
+      'The office PC behind the counter has orders, prices, upgrades and the closing report. Touch its screen. Flip the sign by the phone to open and close. One Friday stands for each year.'
+    ]:[
       'Read the clue and ask a question. Pick a matching case. Scan its barcode and the member card. Check Nico’s ID first. Offer a snack, then charge the bill. Take the receipt to call the next person.',
       'Open the returned case, remove the media and inspect it. Clean or repair damage. Put an unrewound tape in the deck, press rewind and wait for the brake. Eject, pack, close and file by genre and title.',
       'Use Aisles to jump, even seated. In VR, push the right stick forward and release to teleport. Tilt it sideways to turn. Smooth walk uses the left stick. Raise an open palm to see the panel. On a phone, use the turn arrows.',
       'Buy stock and displays to draw business. A closing report includes unsimulated visits and wages. One Friday stands for each year. Try DVD after 1997, mail service after 1999 and the boutique after 2004.'
-    ][arg],[nav(g,'Training index','help'),nav(g,'Start work','guide')],'CLERK TRAINING • '+(arg+1)+'/4')
+    ])[arg],[nav(g,'Training index','help'),nav(g,'Start work','guide')],'CLERK TRAINING • '+(arg+1)+'/4')
     case 'modes':
       return page('Choose a shift','Each mode has its own save. Switching modes saves the one you’re playing.',campaigns.map(c=>{
         const save=slot(c)

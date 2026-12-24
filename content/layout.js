@@ -21,6 +21,7 @@ export const layout = {
     {name:'Movie wall',pose:[-4.24,0,-2.12,90],pitch:-9},
     {name:'Front door',pose:[0,0,-8.69,180],pitch:-6},
     {name:'Staff picks',pose:[1.4,0,0.61,0],pitch:-18},
-    {name:'Screening room',pose:[4.07,0,-8.52,-90],pitch:-6}
+    {name:'Screening room',pose:[4.07,0,-8.52,-90],pitch:-6},
+    {name:'Back office',pose:[0.95,0,1.8,180],pitch:-14}
   ]
 }

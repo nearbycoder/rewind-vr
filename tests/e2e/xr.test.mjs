@@ -1,38 +1,190 @@
+// The headset game played with two hands: nothing here clicks a menu or calls a rule.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { session } from './session.mjs'
-import { enter,press } from './headset.mjs'
-import { Phase as P,Hand as H } from '../../content/contract.js'
+import { clockIn,caseOf,carry,squeeze,spot,push,serve,open,takeOut,mend,rewind,pack,walk,step,letGo,noMenus,reach,tapPC,grab,thing,fetchFar,scanner,patience } from './hands.mjs'
+import { Phase as P,Hand as H,Status as S,Spot as Z,Key as K,Item as I,Action as A } from '../../content/contract.js'
+import { game,visit } from '../play.mjs'
 import { IN_VIEW_COUNT } from '../../vendor/blood-xr/host/abi.js'
 
-for(const model of ['metaQuest3','android']){
-  test('WebXR • '+model+' • immersive checkout, return and exit with the same save',async t=>{
-    const ctx=await session(t,{page:{viewport:{width:960,height:640},deviceScaleFactor:.5}})
-    const {page,frames,state}=ctx
-    await enter(ctx,model)
-    const [views,hz]=await page.evaluate(i=>[shift.host.x.input[i],shift.host.xr.session.frameRate],IN_VIEW_COUNT)
-    assert.equal(views,2)
-    if(model==='metaQuest3')assert.equal(hz,90)
-    else assert.equal(hz,undefined)
-    assert.ok(Math.abs(await page.evaluate(()=>shift.host.signal[13])-1.57)<.01)
-    assert.ok(Math.abs(await page.evaluate(()=>shift.host.seatLift)-(model==='android'?.4:0))<.01)
-    await press(ctx,'My Dad Is a Robot')
-    assert.equal((await state()).selected,4)
-    await press(ctx,'Scan case')
-    await press(ctx,'Join & scan card')
-    await press(ctx,/^Charge /)
-    const bill=await state()
-    assert.equal(bill.phase,P.RECEIPT)
-    assert.equal(bill.last_total,299)
-    await press(ctx,'Next customer')
-    await press(ctx,'Open case')
-    await press(ctx,'Take out tape')
-    assert.equal((await state()).hand,H.OUTSIDE)
-    await page.evaluate(()=>shift.host.exit())
-    await page.waitForFunction(()=>!shift.host.xr)
-    await frames()
-    assert.equal((await state()).cash,bill.cash)
-    assert.ok(await page.getByRole('button',{name:'Inspect tape'}).isVisible())
-    assert.equal(await page.evaluate(()=>shift.host.canvas.getContext('webgl2').getError()),0)
-  })
+const small={page:{viewport:{width:960,height:640},deviceScaleFactor:.5}}
+const wait=(page,fn,arg)=>page.waitForFunction(fn,arg,{timeout:9000*patience})
+
+for(const model of ['metaQuest3','android'])test('WebXR • '+model+' • a sale and a whole return by hand, then the same save on a flat screen',async t=>{
+  const ctx=await session(t,small),{page,state,frames}=ctx
+  await clockIn(ctx,model)
+  const [views,hz]=await page.evaluate(i=>[shift.host.x.input[i],shift.host.xr.session.frameRate],IN_VIEW_COUNT)
+  assert.equal(views,2)
+  assert.equal(hz,model==='metaQuest3'?90:undefined)
+  assert.ok(Math.abs(await page.evaluate(()=>shift.host.signal[13])-1.57)<.01)
+  assert.ok(Math.abs(await page.evaluate(()=>shift.host.seatLift)-(model==='android'?.4:0))<.01)
+
+  await serve(ctx)
+  const bill=await state()
+  assert.equal(bill.last_total,299)
+  assert.equal(bill.phase,P.RETURN,'handing over the case brings up the next customer')
+
+  const id=bill.return_id,box=(await caseOf(ctx,id)).index
+  await open(ctx,box)
+  await takeOut(ctx)
+  assert.ok((await state()).checked,'holding the tape up is enough to inspect it')
+  await mend(ctx)
+  await rewind(ctx)
+  await pack(ctx,box)
+  assert.equal((await state()).hand,H.CLOSED)
+  await step(ctx,-1.55)
+  await carry(ctx,'left',box,[-1.8,1.3,-.5],{within:.04})
+  await letGo(ctx,'left')
+  assert.equal(await page.evaluate(id=>shift.s.stock[id].status,id),S.MISPLACED,'it waits in the bin until someone shelves it')
+  assert.notEqual((await state()).phase,P.RETURN)
+  await noMenus(ctx)
+
+  await page.evaluate(()=>shift.host.exit())
+  await wait(page,()=>!shift.host.xr)
+  await frames()
+  assert.equal((await state()).cash,bill.cash)
+  assert.ok(await page.locator('#hud').isVisible())
+  assert.equal(await page.evaluate(()=>shift.host.canvas.getContext('webgl2').getError()),0)
+})
+
+test('WebXR • walking out to the aisles, a title is put back, fetched and rung up',async t=>{
+  const ctx=await session(t,small),{page,state}=ctx
+  await clockIn(ctx)
+  await page.evaluate(()=>shift.set('fetch',2))
+  const {target}=await state(),gap=await spot(ctx,Z.SHELF,target)
+  // Round the end of the counter, up the middle and along the far aisle.
+  await walk(ctx,[2.75,.2],[2.75,-2.6],[.5,-3],[.5,-6],[gap[0],gap[2]+.62])
+  await reach(ctx,'right',gap)
+  await squeeze(ctx,'right')
+  const held=await caseOf(ctx,target)
+  assert.equal(held.hand,1,'the case came off the shelf into the hand')
+  assert.equal((await state()).selected,target)
+  await carry(ctx,'right',held.index,[gap[0],gap[1]+.1,gap[2]+.3])
+  await carry(ctx,'right',held.index,gap,{within:.05})
+  await letGo(ctx,'right')
+  assert.equal((await state()).selected,-1,'in its own gap it is back on the shelf')
+  await squeeze(ctx,'right')
+  await walk(ctx,[.5,-6],[.5,-3],[2.75,-2.6],[2.75,.2],[0,.09])
+  await serve(ctx)
+  assert.equal((await state()).last_total,299)
+  await noMenus(ctx)
+})
+
+test('WebXR • the office PC, clipboard, bell, sign and arcade cabinet are things you touch',async t=>{
+  const ctx=await session(t,small),{page,state,frames}=ctx
+  await clockIn(ctx)
+  const y=async()=>{for(const v of [1,0]){await page.evaluate(v=>arms.input('left').updateButtonValue('y-button',v),v);await frames(4)}}
+  await push(ctx,'right',Z.BUTTON,K.BELL)
+  await noMenus(ctx)
+  await y()
+  assert.equal(await page.evaluate(()=>shift.panel?.id),'menu','Y holds up the clipboard')
+  await y()
+  assert.equal(await page.evaluate(()=>shift.panel?.id),undefined)
+
+  await page.evaluate(()=>shift.host.go(3))
+  await frames(8)
+  const ball=[4.99,1.29,.14]
+  await reach(ctx,'left',ball,{within:.04})
+  await squeeze(ctx,'left')
+  await page.waitForFunction(()=>shift.media==='game')
+  await reach(ctx,'left',[ball[0]+.07,ball[1],ball[2]],{within:.03})
+  assert.ok(await page.evaluate(()=>shift.host.signal[10])>.4,'pushing the stick away steers up')
+  await squeeze(ctx,'left',false)
+  await walk(ctx,[3,1])
+  await page.waitForFunction(()=>!shift.media)
+
+  // Close early with the sign, read the books on the office PC, then open for the next Friday.
+  await page.evaluate(()=>shift.host.go(8))
+  await frames(8)
+  await push(ctx,'right',Z.BUTTON,K.SIGN)
+  assert.equal((await state()).phase,P.REQUEST,'one flip only asks')
+  await push(ctx,'right',Z.BUTTON,K.SIGN)
+  await wait(page,p=>shift.s.a.phase===p,P.CLOSED)
+  await page.evaluate(()=>shift.host.go(10))
+  await frames(8)
+  await tapPC(ctx,'right','Orders')
+  assert.equal(await page.evaluate(()=>shift.panel?.id),'orders','a fingertip on the glass works the PC')
+  await page.evaluate(()=>shift.host.go(8))
+  await frames(8)
+  await push(ctx,'right',Z.BUTTON,K.SIGN)
+  await wait(page,p=>shift.s.a.phase!==p,P.CLOSED)
+})
+
+test('WebXR • the shop fits tall, short and seated clerks, and arms can be lengthened',async t=>{
+  const ctx=await session(t,small),{page,frames}=ctx
+  await clockIn(ctx)
+  const eyes=()=>page.evaluate(()=>shift.host.signal[13])
+  const press=async label=>{
+    await page.evaluate(label=>{shift.show('fit');shift.sheet.items.find(o=>o.label===label).run();shift.close()},label)
+    await frames(6)
+  }
+  for(const real of [1.85,1.42,1.12]){
+    await page.evaluate(y=>{headset.position.y=y},real)
+    await frames(3)
+    await press('Fit to me')
+    assert.ok(Math.abs(await eyes()-1.57)<.011,real+' m eyes are fitted to the counter')
+  }
+  await press('Make me taller')
+  assert.ok(Math.abs(await eyes()-1.62)<.011)
+  await press('Reset fit')
+  await page.evaluate(()=>{headset.position.y=1.57;shift.host.calibrated=false;arms.input('right').position.set(.2,1.35,-.5);arms.input('left').position.set(-.12,1.42,-.1)})
+  await frames(8)
+  const hands=()=>page.evaluate(()=>['left','right'].map(s=>arms.point(s)))
+  const before=await hands()
+  for(let i=0;i<5;i++)await press('Longer arms')
+  const after=await hands()
+  assert.ok(before[1][2]-after[1][2]>.15,'an outstretched hand goes further')
+  assert.ok(Math.hypot(...after[0].map((v,i)=>v-before[0][i]))<.05,'a hand near the face stays put')
+  assert.equal(await page.evaluate(()=>shift.settings.arm),150)
+  await press('Reset fit')
+  await page.evaluate(()=>{shift.set('reach',0)})
+  await frames(6)
+  assert.equal(await page.evaluate(()=>shift.host.controls[1]),0,'nothing is grabbed from afar once that is off')
+})
+
+// Plays the rules alone until something interesting walks in, then hands that shift to the headset.
+function shiftWith(wanted){
+  for(let seed=1;seed<60;seed++){
+    const s=game('career',seed)
+    for(let i=0;i<40;i++){
+      if(s.a.phase===P.CLOSED)s.act(A.BEGIN)
+      if(wanted(s))return s.save()
+      visit(s,false)
+      s.act(s.a.tonight>=s.a.quota?A.END:A.NEXT)
+    }
+  }
+  throw Error('no such shift')
 }
+const arrive=async(ctx,save)=>{
+  assert.ok(await ctx.page.evaluate(save=>{const ok=shift.s.restore(save);shift.setScene();return ok},save))
+  await ctx.frames(20)
+}
+
+test('WebXR • an ID is checked by eye, a snack is set on the mat, and a tape in the wrong box is caught',async t=>{
+  const ctx=await session(t,small),{page,state,frames}=ctx
+  await clockIn(ctx)
+  await arrive(ctx,shiftWith(({a,rated})=>a.phase===P.REQUEST&&a.guest===0&&rated&&a.power&&!a.incident))
+  await grab(ctx,'right',I.CARD)
+  await carry(ctx,'right',I.CARD,[.08,1.46,-.28],{within:.03})
+  await page.waitForFunction(()=>shift.s.a.verified)
+  await carry(ctx,'right',I.CARD,[-.05,1.15,-.7],{within:.04})
+  await letGo(ctx,'right')
+  await wait(page,p=>shift.s.a.phase===p,P.RECEIPT)
+
+  await arrive(ctx,shiftWith(({a})=>a.phase===P.REQUEST&&a.guest>0&&a.power&&a.candy&&!a.incident))
+  await reach(ctx,'right',[.3,1.4,-.1])
+  await fetchFar(ctx,'right',I.SNACK,await spot(ctx,Z.CANDY))
+  await carry(ctx,'right',I.SNACK,[.05,1.1,-.42],{within:.03})
+  await letGo(ctx,'right')
+  assert.equal((await state()).basket,1,'candy on the mat is on the bill')
+  assert.ok((await thing(ctx,I.SNACK)).p[1]<1.1,'and it rests there')
+
+  await arrive(ctx,shiftWith(({a})=>a.phase===P.RETURN&&a.wrong_case&&a.power))
+  const {return_id}=await state()
+  await open(ctx,(await caseOf(ctx,return_id)).index)
+  await takeOut(ctx,false)
+  await carry(ctx,'right',I.TAPE,scanner,{within:.04})
+  await page.waitForFunction(()=>!shift.s.a.wrong_case)
+  await frames(4)
+  await noMenus(ctx)
+})

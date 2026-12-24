@@ -46,7 +46,7 @@ fn Room.desk(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
     }
     r.zone(Z_MODEM,modem,v(0.28,0.101,0.179),0,true)
     r.telephone(mut w,at(1.373,1.001,-0.366,-0.17))
-    let tray = at(-1.405,0.981,-0.372,0.124)
+    let tray = kit_pose()
     let _ = k.box(mut w,tray,v(0.269,0.051,0.236),0x264da7,0.009)
     let _ = k.image(mut w,k.signs,local(tray,0.0,0.0,0.119),0.186,0.048,23)
     for i in 0..5u64 {
@@ -57,7 +57,7 @@ fn Room.desk(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
     let _ = k.tube(mut w,local(tray,0.089,0.081,0.01),0.061,0.117,TEAL)
     let _ = k.tube(mut w,local(tray,0.089,0.148,0.01),0.054,0.026,CREAM)
     r.zone(Z_KIT,local(tray,0.0,0.036,0.0),v(0.27,0.15,0.236),0,true)
-    let ret = at(-1.938,1.059,-0.568,0.092)
+    let ret = bin_pose()
     let _ = k.box(mut w,ret,v(0.555,0.205,0.566),COBALT,0.017)
     let _ = k.box(mut w,local(ret,0.0,0.097,0.0),v(0.51,0.016,0.506),DARK)
     for row in 0..3u64 {
@@ -66,8 +66,11 @@ fn Room.desk(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
     let _ = k.image(mut w,k.signs,local(ret,0.0,0.0,0.285),0.512,0.146,12)
     r.zone(Z_RETURN,ret,v(0.564,0.306,0.58),0,true)
     let card = at(0.325,0.97,-0.683,-0.319,-HALF)
+    r.card = clock_base(mut w,k,card)
+    let printed = w.slots()
     let _ = k.box(mut w,card,v(0.12,0.082,0.013),YELLOW,0.005)
     let _ = k.image(mut w,k.decals,local(card,0.0,0.0,0.007),0.117,0.113,7)
+    group_all(mut w,r.card,printed)
     r.zone(Z_CARD,card,v(0.138,0.092,0.039),0,true)
     // Impulse buys live at the end of the counter.
     let snacks = at(1.958,1.026,-0.601,-0.13)
@@ -103,11 +106,15 @@ fn Room.cabinet(mut r: Room, mut w: bxr.World, p: bxr.input.Pose, game: i32) {
     }
     let panel = p.compose(at(0.0,1.512,0.108,0.0,-0.166))
     let _ = k.box(mut w,panel,v(0.751,0.699,0.157),BLACK,0.039)
-    let _ = k.image(mut w, if game==0 { k.arcade } else { k.video },local(panel,0.0,0.0,0.08),0.677,0.508)
+    let _ = k.image(mut w,k.arcade,local(panel,0.0,0.0,0.08),0.677,0.508)
     let deck = p.compose(at(0.0,1.081,0.285,0.0,0.25))
     let _ = k.box(mut w,deck,v(0.86,0.113,0.442),COBALT,0.022)
+    let stick = clock_base(mut w,k,local(deck,-0.23,0.06,0.018))
+    let shaft = w.slots()
     let _ = k.tube(mut w,local(deck,-0.23,0.122,0.018),0.036,0.142,SILVER)
     let _ = k.orb(mut w,local(deck,-0.23,0.197,0.018),v(0.095,0.096,0.095),RED)
+    group_all(mut w,stick,shaft)
+    r.sticks.push(stick)
     for i in 0..6u64 {
         let key = local(deck,0.087+(i%3).to_f32()*0.096,0.067,((i/3).to_f32()-0.5)*0.1)
         let _ = k.tube(mut w,key,0.078,0.026,[PINK,GOLD,TEAL][i%3])
@@ -120,7 +127,7 @@ fn Room.cabinet(mut r: Room, mut w: bxr.World, p: bxr.input.Pose, game: i32) {
 fn Room.concessions(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
     let k = r.kit
     for i in 0..2u64 {
-        r.cabinet(mut w,at(5.284,0.0,0.37+i.to_f32()*1.014,-HALF),i.to_i32())
+        r.cabinet(mut w,cab_pose(i),i.to_i32())
     }
     r.awning(mut w,at(5.39,2.38,-2.33,-HALF),14,11)
     let pop = at(5.36,0.0,-2.06,-HALF)

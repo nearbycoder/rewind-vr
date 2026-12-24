@@ -5,7 +5,7 @@ fn Store.act(mut s: Store, op: i32, x: i32, y: i32) -> i32 {
     if s.stock.is_empty() || s.a.phase == P_FINISHED { return N_CANT_NOW }
     if op == A_BEGIN || op == A_NEXT || op == A_END { return s.advance(op) }
     if s.a.phase == P_CLOSED { return N_CANT_NOW }
-    if (op >= A_PICK && op <= A_SHELVE) || op == A_PUT_DOWN || op == A_SCRUB {
+    if (op >= A_PICK && op <= A_SHELVE) || op == A_PUT_DOWN || op == A_SCRUB || op == A_PARK {
         return s.handle(op, x, y)
     }
     if (op >= A_ASK && op <= A_DENY) || op == A_CHOOSE || op == A_DECLINE {

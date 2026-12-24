@@ -43,20 +43,33 @@ fn Store.file_case(mut s: Store, aisle: i32, order: i32) -> i32 {
         if s.a.sorted % 3 == 0 { s.a.respect(1) }
         s.a.score += 20
     }
-    if s.a.phase == P_RETURN && s.a.selected == s.a.return_id {
-        s.a.service += 1
-        s.a.clear_hands()
-        if s.a.mode == M_ASMR {
-            s.a.return_id = -1
-            s.a.guest = -1
-            s.a.phase = P_REQUEST
-        } else {
-            s.a.phase = P_REQUEST
-            s.a.return_id = -1
-            s.find_request()
-        }
-    } else { s.a.clear_hands() }
+    s.finish_case()
     N_FILED
+}
+
+/// The case is off the clerk's hands. If it was tonight's return, that customer can now ask for something.
+fn Store.finish_case(mut s: Store) {
+    let returning = s.a.phase == P_RETURN && s.a.selected == s.a.return_id
+    s.a.clear_hands()
+    if !returning { return }
+    s.a.service += 1
+    s.a.phase = P_REQUEST
+    s.a.return_id = -1
+    if s.a.mode == M_ASMR { s.a.guest = -1 } else { s.find_request() }
+}
+
+/// A serviced return can wait in the bin and be walked to its shelf later. It isn't for rent until then.
+fn Store.park(mut s: Store) -> i32 {
+    let i = s.a.selected.to_u64()
+    let t = s.stock[i]
+    if s.a.hand != H_CLOSED || s.a.scanned != 0 || t.status != S_BIN { return N_BAD_STEP }
+    if s.a.checked == 0 { return N_NOT_CHECKED }
+    if t.damage != 0 { return N_BROKEN }
+    if t.format == F_VHS && t.position != 0 { return N_NEED_REWIND }
+    s.stock[i].status = S_MISPLACED
+    s.stock[i].shelf = -1
+    s.finish_case()
+    N_PARKED
 }
 
 fn Store.handle(mut s: Store, op: i32, x: i32, y: i32) -> i32 {
@@ -153,6 +166,7 @@ fn Store.handle(mut s: Store, op: i32, x: i32, y: i32) -> i32 {
         return N_SEALED
     }
     if op == A_SHELVE { return s.file_case(x, y) }
+    if op == A_PARK { return s.park() }
     N_BAD_STEP
 }
 

@@ -160,8 +160,7 @@ fn Props.animate(mut p: Props, mut w: bxr.World, s: Store, f: bxr.input.Frame, c
     }
     glide(mut w,p.base,dest,if held==1 { 1.0 } else { dt*17.0 })
     let base = pose(w,p.base)
-    p.angle = approach(p.angle,if opened { -2.91 } else { 0.0 },dt*19.0)
-    w.set_rot(p.hinge,math.Quat.from_rotation_y(p.angle))
+    p.swing(mut w,opened,dt)
     w.set_pos(p.under,v(base.pos.x,level+0.966,-0.573))
     let media = if format==F_VHS { p.tape } else if format==F_GAME { p.cart } else { p.disc }
     let packed = base.compose(at(0.0,0.0,0.002,0.0,0.0,if format==F_VHS { HALF } else { 0.0 }))
@@ -179,6 +178,16 @@ fn Props.animate(mut p: Props, mut w: bxr.World, s: Store, f: bxr.input.Frame, c
     }
     if a.hand<=H_OPEN || held==2 { place(mut w,media,dest_media) }
     else { glide(mut w,media,dest_media,dt*19.0) }
+    p.wind(mut w,a,t,dt)
+}
+
+fn Props.swing(mut p: Props, mut w: bxr.World, opened: bool, dt: f32) {
+    p.angle = approach(p.angle,if opened { -2.91 } else { 0.0 },dt*19.0)
+    w.set_rot(p.hinge,math.Quat.from_rotation_y(p.angle))
+}
+
+/// The reels hold what is really on the tape, and turn the way the motor runs.
+fn Props.wind(mut p: Props, mut w: bxr.World, a: Ledger, t: Tape, dt: f32) {
     w.set_shown(p.scratch,t.damage>0 && a.checked>0)
     let ratio = t.position.to_f32()/240.0
     for i in 0..2u64 {
@@ -188,4 +197,32 @@ fn Props.animate(mut p: Props, mut w: bxr.World, s: Store, f: bxr.input.Frame, c
         p.turn += if a.motor==1 { -dt*9.0 } else if a.playing==1 { dt*0.9 } else { 0.0 }
         w.set_rot(p.spools[i],math.Quat.from_rotation_z(p.turn))
     }
+}
+
+fn Props.hide(mut p: Props, mut w: bxr.World) {
+    for i in 0..3u64 { w.set_shown(p.picks[i],false); w.set_shown(p.pick_shade[i],false) }
+    for e in [p.base,p.under,p.tape,p.cart,p.disc] { w.set_shown(e,false) }
+    p.known = -1
+}
+
+/// In a headset the clerk's hands decide where the case and what was in it are. This only draws them.
+fn Props.follow(mut p: Props, mut w: bxr.World, s: Store, base: bxr.input.Pose, media: bxr.input.Pose, dt: f32) {
+    let a = s.a
+    let t = s.stock[a.selected.to_u64()]
+    let opened = a.hand != H_CLOSED
+    if p.known != a.selected {
+        p.hide(mut w)
+        p.known = a.selected
+        p.angle = 0.0
+    }
+    w.set_shown(p.base,true)
+    place(mut w,p.base,base)
+    p.swing(mut w,opened,dt)
+    let inside = a.hand == H_PLAYER && (a.playing != 0 || a.motor != 0)
+    w.set_shown(p.tape,t.format == F_VHS && !inside)
+    w.set_shown(p.cart,t.format == F_GAME)
+    w.set_shown(p.disc,t.format == F_DVD && a.hand != H_PLAYER)
+    let e = if t.format == F_VHS { p.tape } else if t.format == F_GAME { p.cart } else { p.disc }
+    place(mut w,e,media)
+    p.wind(mut w,a,t,dt)
 }

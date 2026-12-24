@@ -1,0 +1,236 @@
+/// What a clerk works with in a headset: a notepad, a bell, a sign to flip, labelled till keys, small tools and
+/// somewhere for customers' words to appear. The back office PC is part of the shop and is there on a flat screen too.
+namespace rewind
+
+const CASES: u64 = 10
+const THINGS: u64 = 21
+const HALOS: u64 = 7
+const NOTE_W: f32 = 0.226
+const NOTE_H: f32 = 0.283
+const ROWS: u64 = 6
+/// Where the first line of the notepad starts and how tall each line is, as shares of the page.
+/// `web/game/notes.js` draws with the same numbers.
+const ROW_TOP: f32 = 0.22
+const ROW_H: f32 = 0.125
+
+fn note_pose() -> bxr.input.Pose { at(-0.268,1.06,-0.318,0.1,-0.83) }
+fn bell_pose() -> bxr.input.Pose { at(0.232,0.963,-0.262) }
+fn sign_pose() -> bxr.input.Pose { at(1.655,1.085,-0.46,-0.2) }
+fn kit_pose() -> bxr.input.Pose { at(-1.405,0.981,-0.372,0.124) }
+fn bin_pose() -> bxr.input.Pose { at(-1.938,1.059,-0.568,0.092) }
+fn till_key(i: u64) -> bxr.input.Pose {
+    let keys = till_pose().compose(at(0.0,0.187,0.208,0.0,0.21))
+    local(keys,-0.172+i.to_f32()*0.172,0.021,0.119)
+}
+/// The beam in front of the scanner's window.
+fn scan_point(level: f32) -> math.Vec3 { v(0.352,1.128+level,-0.306) }
+fn drawer_point(level: f32) -> math.Vec3 { till_pose().point(v(0.0,0.10+level,0.27)) }
+/// Things slid across the counter to here are for the customer.
+fn over_counter(p: math.Vec3) -> bool { (p.x+0.085).abs() < 0.46 && p.z < -0.665 && p.z > -1.9 && p.y > 0.88 }
+fn on_mat(p: math.Vec3) -> bool { p.x.abs() < 0.46 && p.z > -1.06 && p.z < -0.14 && p.y > 0.88 && p.y < 1.36 }
+
+fn office_pose() -> bxr.input.Pose { at(0.95,0.0,2.74,PI) }
+const PC_W: f32 = 0.62
+const PC_H: f32 = 0.465
+fn pc_pose() -> bxr.input.Pose { office_pose().compose(at(0.0,1.2,0.0,0.0,-0.09)) }
+fn pc_screen() -> bxr.input.Pose { local(pc_pose(),0.0,0.014,0.199) }
+
+fn cab_pose(i: u64) -> bxr.input.Pose { at(5.284,0.0,0.37+i.to_f32()*1.014,-HALF) }
+fn cab_deck(i: u64) -> bxr.input.Pose { cab_pose(i).compose(at(0.0,1.081,0.285,0.0,0.25)) }
+
+/// A desk behind the counter with the manager's computer. All paperwork happens here.
+fn Room.office(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
+    let k = r.kit
+    let p = office_pose()
+    let _ = k.dark(mut w,p,2.0,1.1)
+    let _ = k.box(mut w,local(p,0.0,0.745,0.04),v(1.56,0.05,0.7),0xcd8854,0.016)
+    let _ = k.box(mut w,local(p,0.0,0.722,0.386),v(1.5,0.03,0.012),GOLD)
+    for side in [-1.0f32,1.0] {
+        let _ = k.box(mut w,local(p,side*0.58,0.36,0.0),v(0.36,0.72,0.58),NAVY,0.018)
+        for i in 0..3u64 {
+            let y = 0.14+i.to_f32()*0.22
+            let _ = k.box(mut w,local(p,side*0.58,y,0.294),v(0.31,0.19,0.016),COBALT,0.006)
+            let _ = k.box(mut w,local(p,side*0.58,y+0.04,0.307),v(0.1,0.018,0.014),SILVER)
+        }
+    }
+    let screen = pc_pose()
+    let _ = k.box(mut w,local(p,0.0,0.835,-0.03),v(0.56,0.13,0.44),BEIGE,0.018)
+    let _ = k.box(mut w,local(p,0.14,0.85,0.192),v(0.17,0.02,0.008),DARK)
+    let _ = k.lit(mut w,local(p,-0.21,0.83,0.193),v(0.016,0.008,0.006),TEAL)
+    let _ = k.box(mut w,local(screen,0.0,0.0,-0.16),v(0.6,0.5,0.3),0xc9b795,0.04)
+    let _ = k.box(mut w,screen,v(0.75,0.6,0.34),BEIGE,0.04)
+    let _ = k.box(mut w,local(screen,0.0,0.014,0.166),v(0.68,0.522,0.05),DARK,0.022)
+    r.monitor = k.image(mut w,k.panel,pc_screen(),PC_W,PC_H)
+    let keys = p.compose(at(0.0,0.785,0.255,0.0,0.08))
+    let _ = k.box(mut w,keys,v(0.46,0.026,0.16),CREAM,0.008)
+    for row in 0..4u64 {
+        for col in 0..13u64 {
+            let _ = k.box(mut w,local(keys,(col.to_f32()-6.0)*0.0335,0.017,(row.to_f32()-1.5)*0.034),v(0.029,0.013,0.029),if col==12 { TEAL } else { WHITE },0.003)
+        }
+    }
+    let _ = k.box(mut w,local(p,0.34,0.787,0.27),v(0.062,0.032,0.1),CREAM,0.014)
+    // The coffee this computer runs on.
+    let _ = k.tube(mut w,local(p,-0.44,0.82,0.18),0.082,0.1,RED)
+    let _ = k.tube(mut w,local(p,-0.44,0.868,0.18),0.07,0.006,0x3d2018)
+    let _ = k.tube(mut w,local(p,-0.52,0.772,0.05),0.105,0.002,0x8b5a3a)
+    r.zone(Z_PC,screen,v(0.75,0.6,0.42))
+    Room.wall(mut l,v(p.pos.x,0.6,p.pos.z),v(1.6,1.2,0.74))
+}
+
+struct Desk {
+    root: bxr.Entity
+    note: bxr.Entity
+    bell: bxr.Entity
+    sign: bxr.Entity
+    keys: Vec<bxr.Entity>
+    bubble: bxr.Entity
+    caption: bxr.Entity
+    halos: Vec<bxr.Entity>
+    zones: Vec<Zone>
+    pressed: [f32; 8] = [0.0; 8]
+}
+
+fn Desk.new(mut w: bxr.World, k: Kit) -> Desk {
+    let zones = Vec<Zone>.new()
+    let root = clock_base(mut w,k,bxr.input.Pose.IDENTITY)
+    let first = w.slots()
+    let paper = note_pose()
+    let _ = k.box(mut w,local(paper,0.0,0.0,-0.009),v(NOTE_W+0.012,NOTE_H+0.012,0.012),0x7a4a2c,0.004)
+    let _ = k.box(mut w,local(paper,0.0,NOTE_H*0.5,0.002),v(0.09,0.028,0.014),SILVER,0.004)
+    let _ = k.box(mut w,at(-0.262,0.985,-0.375,0.1),v(0.19,0.05,0.05),0x7a4a2c,0.004)
+    let note = k.image(mut w,k.notepad,paper,NOTE_W,NOTE_H)
+    for i in 0..ROWS {
+        let y = 0.5-ROW_TOP-ROW_H*(i.to_f32()+0.5)
+        zones.push(Zone { where: local(paper,0.0,y*NOTE_H,0.004), size: v(NOTE_W,NOTE_H*ROW_H*0.94,0.02), kind: Z_BUTTON, value: K_ROW+i.to_i32(), desk: true })
+    }
+    let b = bell_pose()
+    let _ = k.tube(mut w,local(b,0.0,0.004,0.0),0.088,0.012,INK)
+    let _ = k.orb(mut w,local(b,0.0,0.012,0.0),v(0.076,0.062,0.076),GOLD)
+    let bell = k.tube(mut w,local(b,0.0,0.05,0.0),0.017,0.022,SILVER)
+    zones.push(Zone { where: local(b,0.0,0.04,0.0), size: v(0.074,0.052,0.074), kind: Z_BUTTON, value: K_BELL, desk: true })
+    let s = sign_pose()
+    let _ = k.box(mut w,at(s.pos.x,0.965,s.pos.z,-0.2),v(0.26,0.018,0.12),WALNUT,0.004)
+    for x in [-0.128f32,0.128] { let _ = k.tube(mut w,local(s,x,-0.02,0.0),0.012,0.22,SILVER) }
+    let sign = clock_base(mut w,k,s)
+    let start = w.slots()
+    let _ = k.box(mut w,s,v(0.236,0.13,0.012),INK,0.005)
+    let _ = k.image(mut w,k.labels,local(s,0.0,0.0,0.0075),0.224,0.056,3)
+    let _ = k.image(mut w,k.labels,s.compose(at(0.0,0.0,-0.0075,PI)),0.224,0.056,4)
+    group_all(mut w,sign,start)
+    zones.push(Zone { where: s, size: v(0.25,0.15,0.07), kind: Z_BUTTON, value: K_SIGN, desk: true })
+    let keys = Vec<bxr.Entity>.new()
+    for i in 0..3u64 {
+        let p = till_key(i)
+        let cap = clock_base(mut w,k,p)
+        let begin = w.slots()
+        let _ = k.box(mut w,p,v(0.158,0.026,0.045),[TEAL,GOLD,PINK][i],0.006)
+        let _ = k.image(mut w,k.labels,p.compose(at(0.0,0.0142,0.0,0.0,-HALF)),0.143,0.036,i.to_i32())
+        group_all(mut w,cap,begin)
+        keys.push(cap)
+        zones.push(Zone { where: local(p,0.0,0.014,0.0), size: v(0.158,0.03,0.05), kind: Z_BUTTON, value: K_TOTAL+i.to_i32(), desk: true })
+    }
+    group_all(mut w,root,first)
+    let bubble = k.image(mut w,k.bubble,bxr.input.Pose.IDENTITY,0.92,0.46)
+    let caption = k.image(mut w,k.caption,bxr.input.Pose.IDENTITY,0.3,0.075)
+    let halos = Vec<bxr.Entity>.new()
+    for _ in 0..HALOS { halos.push(k.bloom(mut w,bxr.input.Pose.IDENTITY,0.3,0.4,GOLD,0.5)) }
+    Desk { root, note, bell, sign, keys, bubble, caption, halos, zones }
+}
+
+/// Keys sink when pressed and the sign swings round to show the state of the door.
+fn Desk.animate(mut d: Desk, mut w: bxr.World, level: f32, open: bool, dt: f32) {
+    w.set_pos(d.root,v(0.0,level,0.0))
+    for i in 0..8u64 { d.pressed[i] = std.f32.max(0.0,d.pressed[i]-dt*5.0) }
+    let b = local(bell_pose(),0.0,0.05-0.012*d.pressed[K_BELL.to_u64()],0.0)
+    w.set_pos(d.bell,b.pos)
+    for i in 0..3u64 {
+        let down = d.pressed[(K_TOTAL+i.to_i32()).to_u64()]
+        w.set_pos(d.keys[i],local(till_key(i),0.0,-0.011*down,0.0).pos)
+    }
+    let s = sign_pose()
+    let turned = s.compose(at(0.0,0.0,0.0,if open { 0.0 } else { PI }))
+    w.set_rot(d.sign,w.rot(d.sign).slerp(turned.rot,std.f32.clamp(dt*9.0,0.0,1.0)))
+}
+
+/// Faces the reader, whatever they are looking at.
+fn facing(p: math.Vec3, head: math.Vec3) -> bxr.input.Pose {
+    let d = p.sub(head)
+    at(p.x,p.y,p.z,bxr.input.heading_of(d),std.f32.atan2(d.y,std.f32.sqrt(d.x*d.x+d.z*d.z)))
+}
+
+fn item_size(i: u64) -> math.Vec3 {
+    if i < CASES { return v(0.186,0.286,0.054) }
+    [v(0.234,0.142,0.036),v(0.112,0.074,0.012),v(0.158,0.072,0.014),v(0.1,0.18,0.012),v(0.022,0.17,0.022),v(0.022,0.17,0.022),
+     v(0.086,0.126,0.046),v(0.07,0.124,0.07),v(0.12,0.17,0.12),v(0.2,0.16,0.045),v(0.07,0.15,0.06)][i-CASES]
+}
+
+/// Entities for everything small enough to carry. Cases are drawn with a printed cover. The selected case is
+/// replaced by the hinged one in `Props`, and the tape is always the detailed one, so index 10 stays empty.
+fn stock_room(mut w: bxr.World, k: Kit, mut faces: Vec<bxr.Entity>) -> Vec<bxr.Entity> {
+    let out = Vec<bxr.Entity>.new()
+    let o = bxr.input.Pose.IDENTITY
+    for i in 0..THINGS {
+        let root = clock_base(mut w,k,o)
+        let start = w.slots()
+        if i < CASES {
+            let _ = k.box(mut w,o,v(0.182,0.282,0.046),BLACK,0.006)
+            let _ = k.box(mut w,at(0.0,0.0,0.019),v(0.184,0.285,0.014),0x24212f,0.004)
+            faces.push(k.image(mut w,k.jackets,at(0.0,0.0,0.0263),0.173,0.271))
+            let _ = k.image(mut w,k.decals,at(0.0,0.0,-0.0236,PI),0.141,0.158,10)
+        } else if i == I_CARD.to_u64() {
+            let _ = k.box(mut w,o,v(0.108,0.07,0.004),YELLOW,0.002)
+            let _ = k.image(mut w,k.labels,at(0.0,0.012,0.0026),0.098,0.0245,6)
+            let _ = k.box(mut w,at(0.0,-0.022,0.0021),v(0.104,0.014,0.001),INK)
+            let _ = k.box(mut w,at(0.0,0.014,-0.0021),v(0.106,0.016,0.001),INK)
+        } else if i == I_CASH.to_u64() {
+            for j in 0..3u64 {
+                let off = j.to_f32()-1.0
+                let _ = k.box(mut w,at(off*0.012,off*0.006,off*0.0022,0.0,0.0,off*0.12),v(0.15,0.064,0.0016),[0x6fa57cu32,0x82b88c,0x94c79b][j])
+                let _ = k.box(mut w,at(off*0.012,off*0.006,off*0.0022+0.001,0.0,0.0,off*0.12),v(0.038,0.046,0.0008),0xcfe5c6)
+            }
+        } else if i == I_SLIP.to_u64() {
+            let _ = k.image(mut w,k.receipt,o,0.1,0.18)
+            let _ = k.image(mut w,k.receipt,at(0.0,0.0,-0.001,PI),0.1,0.18)
+        } else if i == I_PENCIL.to_u64() {
+            let _ = k.tube(mut w,o,0.009,0.13,GOLD)
+            let _ = k.tube(mut w,at(0.0,-0.071,0.0),0.0095,0.012,PINK)
+            let _ = k.tube(mut w,at(0.0,-0.063,0.0),0.0102,0.006,SILVER)
+            let _ = k.tube(mut w,at(0.0,0.07,0.0),0.006,0.012,CREAM)
+            let _ = k.tube(mut w,at(0.0,0.078,0.0),0.0028,0.006,BLACK)
+        } else if i == I_SWAB.to_u64() {
+            let _ = k.tube(mut w,o,0.006,0.13,CREAM)
+            let _ = k.orb(mut w,at(0.0,0.07,0.0),v(0.017,0.034,0.017),WHITE)
+        } else if i == I_SNACK.to_u64() {
+            let _ = k.box(mut w,o,v(0.083,0.124,0.043),PINK,0.007)
+            let _ = k.image(mut w,k.signs,at(0.0,0.0,0.023),0.079,0.034,16)
+        } else if i == I_SNACK.to_u64()+1 {
+            let _ = k.tube(mut w,o,0.066,0.118,TEAL)
+            let _ = k.tube(mut w,at(0.0,0.06,0.0),0.06,0.006,SILVER)
+            let _ = k.image(mut w,k.signs,at(0.0,0.0,0.0345),0.058,0.032,16)
+        } else if i == I_SNACK.to_u64()+2 {
+            for j in 0..4u64 {
+                let side = at(0.0,0.0,0.0,HALF*j.to_f32())
+                for n in 0..5u64 {
+                    let _ = k.box(mut w,local(side,(n.to_f32()-2.0)*0.021,-0.012,0.05),v(0.021,0.124,0.004),if n%2==0 { RED } else { CREAM })
+                }
+            }
+            for j in 0..17u64 {
+                let x = ((j*37)%19).to_f32()*0.0048-0.043
+                let z = ((j*23)%17).to_f32()*0.0053-0.042
+                let _ = k.orb(mut w,at(x,0.054+((j*7)%5).to_f32()*0.004,z),v(0.026,0.024,0.027),[0xffdfa0u32,CREAM,WHITE][j%3])
+            }
+        } else if i == I_SNACK.to_u64()+3 {
+            let _ = k.box(mut w,o,v(0.2,0.16,0.036),COBALT,0.012)
+            let _ = k.box(mut w,at(0.0,0.06,0.019),v(0.07,0.02,0.004),NAVY)
+            let _ = k.image(mut w,k.decals,at(0.0,-0.018,0.0196),0.08,0.08,2)
+        } else if i == I_SNACK.to_u64()+4 {
+            let _ = k.box(mut w,at(0.0,-0.066,0.0),v(0.07,0.016,0.06),INK,0.004)
+            let _ = k.box(mut w,at(0.0,-0.02,0.0),v(0.044,0.076,0.032),TEAL,0.01)
+            let _ = k.orb(mut w,at(0.0,0.042,0.0),v(0.056,0.056,0.052),GOLD)
+        }
+        group_all(mut w,root,start)
+        w.set_shown(root,false)
+        out.push(root)
+    }
+    out
+}

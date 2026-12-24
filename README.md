@@ -39,6 +39,28 @@ Titles, covers, arcade games and whole campaigns are plain JavaScript. Start wit
 
 [How it works](docs/architecture.md) · [Campaigns, layouts, events and tapes](docs/campaigns.md) · [Catalog](docs/catalog.md) · [Covers](docs/covers.md) · [Previews](docs/trailers.md) · [Regulars](docs/regulars.md) · [Arcade cartridges](docs/arcade.md) · [Sound library](docs/sound.md) · [Native builds](docs/native.md) · [Engine provenance](vendor/blood-xr/README.md)
 
+## In a headset
+
+You are the clerk. There are no floating menus: pick things up, and where you put them down decides what happens.
+
+| To do this | Use your hands like this |
+| --- | --- |
+| Rent a movie | Case over the scanner, card over the scanner, snack on the mat, cash in the drawer, then hand the case across |
+| Take a return | Hold the case and pull the lid with your other hand. Lift out the tape and hold it up to check it |
+| Fix a tape | Rub dirt off with a swab. Free a jam with the pencil |
+| Rewind | Push the tape into the rewinder and press its REWIND key |
+| Put it away | Returns bin, or its own gap on the shelf |
+| Call the next customer | Ring the bell |
+| Open or close | Flip the sign |
+| Order stock, set prices, upgrade | Touch the office PC behind the counter |
+| Play an arcade game | Take hold of the cabinet’s joystick |
+
+The left stick walks and the right stick turns or teleports. Some customers send you out to the shelves for a title. The notepad by the till always says what’s next. B, Y or a palm turned to your face holds up a clipboard with pause, settings and shortcuts to each station.
+
+**Settings → Height and reach** fits the shop to you. Sit or stand the way you like to play and press *Fit to me*, or set your height, the counter’s height, your arm length and how far away you can grab things.
+
+On a flat screen the same shop is played with a mouse, keyboard or touch.
+
 ## Headset status
 
 The game is playable in WebXR browsers. Controllers, hand tracking and seated play are tested with emulated Quest 3 and Android XR devices. It has not been measured on a physical headset yet, so the 90 FPS target is unconfirmed. If you try it, please [tell us how it went](https://github.com/nearbycoder/rewind-vr/issues/new/choose).

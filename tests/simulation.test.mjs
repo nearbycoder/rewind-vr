@@ -158,3 +158,27 @@ test('Midnight Shift stays in 1998 for all four nights',()=>{
   assert.equal(s.a.day,4)
   assert.equal(s.a.year,1998)
 })
+
+test('a checked return can wait in the bin and be shelved later, but an unchecked one cannot',()=>{
+  const s=game()
+  do{visit(s,false);s.act(A.NEXT)}while(s.a.phase!==P.RETURN)
+  const id=s.a.return_id,t=()=>s.stock[id]
+  if(s.a.wrong_case)s.act(A.RESOLVE,id)
+  assert.equal(s.act(A.PARK),N.NOT_CHECKED)
+  s.act(A.OPEN_CASE);s.act(A.REMOVE);s.act(A.INSPECT)
+  while(t().damage)s.act(A.REPAIR,t().damage)
+  if(t().position){
+    s.act(A.PACK);s.act(A.CLOSE_CASE)
+    assert.equal(s.act(A.PARK),N.NEED_REWIND)
+    s.act(A.OPEN_CASE);s.act(A.REMOVE);s.act(A.LOAD,H.REWINDER);s.act(A.REWIND)
+    for(let i=0;i<400&&s.a.motor;i++)s.step(.5)
+    s.act(A.EJECT)
+  }
+  s.act(A.PACK);s.act(A.CLOSE_CASE)
+  assert.equal(s.act(A.PARK),N.PARKED)
+  assert.equal(t().status,S.MISPLACED)
+  assert.notEqual(s.a.phase,P.RETURN)
+  assert.equal(s.act(A.PICK,id),N.PICKED)
+  assert.equal(s.act(A.SHELVE,s.titles[id].genre,s.titles[id].rank),N.FILED)
+  assert.equal(t().status,S.SHELF)
+})

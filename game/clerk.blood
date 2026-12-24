@@ -1,0 +1,1160 @@
+/// The headset job. Both hands pick things up, hold them and put them down, and the place something is put decides
+/// what happens to it. This file never changes the ledger. It reports deeds, the page turns each one into the same
+/// action the flat game uses, and `supply` makes the counter agree with whatever the ledger said.
+namespace rewind
+
+const ROLE_LOOSE: i32 = 0
+/// Laid out by the customer.
+const ROLE_PICK: i32 = 1
+/// Standing in the returns bin.
+const ROLE_BIN: i32 = 2
+const ROLE_RETURN: i32 = 3
+/// Paid for, and waiting to be handed over.
+const ROLE_SOLD: i32 = 4
+
+const BIN_SLOTS: i32 = 4
+/// Seconds to wait for the ledger's answer before the scene corrects itself.
+const ANSWER: f32 = 0.2
+/// A squeeze shorter than this that goes nowhere is a tap, which opens or closes a case.
+const TAP: f32 = 0.26
+
+@derive(Copy)
+struct Thing {
+    /// The title for a case. For anything else, 0 while it exists. -1 when it doesn't.
+    id: i32 = -1
+    pose: bxr.input.Pose = bxr.input.Pose.IDENTITY
+    home: bxr.input.Pose = bxr.input.Pose.IDENTITY
+    /// Where the hand has hold of it.
+    rel: bxr.input.Pose = bxr.input.Pose.IDENTITY
+    vel: math.Vec3 = math.Vec3.ZERO
+    hand: i32 = -1
+    /// Stays at `home`, whatever is below it.
+    pinned: bool = false
+    resting: bool = false
+    fly: f32 = 0.0
+    lost: f32 = 0.0
+    role: i32 = 0
+    slot: i32 = -1
+}
+
+/// The best thing for one hand to take or press this frame.
+@derive(Copy)
+struct Reach {
+    kind: i32 = Z_NOTHING
+    arg: i32 = -1
+    near: bool = false
+    score: f32 = 99.0
+    at: math.Vec3 = math.Vec3.ZERO
+    normal: math.Vec3 = math.Vec3.Z
+    where: bxr.input.Pose = bxr.input.Pose.IDENTITY
+    size: math.Vec3 = math.Vec3.ZERO
+    /// The button a fingertip is inside, or nothing.
+    tip: i32 = Z_NOTHING
+    tip_arg: i32 = -1
+}
+
+@derive(Copy)
+struct Report {
+    deed: i32
+    x: i32
+    y: i32
+    hand: i32
+}
+
+struct Clerk {
+    desk: Desk
+    things: Vec<Thing> = []
+    bodies: Vec<bxr.Entity> = []
+    faces: Vec<bxr.Entity> = []
+    live: bool = false
+    grip: [i32; 2] = [-1; 2]
+    by_trigger: [bool; 2] = [false; 2]
+    since: [f32; 2] = [0.0; 2]
+    from: [Thing; 2] = [Thing {}; 2]
+    tip: [i32; 2] = [-1; 2]
+    armed: [bool; 2] = [true; 2]
+    reach: [Reach; 2] = [Reach {}; 2]
+    /// The hand that took hold of a case the other hand was already holding.
+    lid: i32 = -1
+    lid_from: math.Vec3 = math.Vec3.ZERO
+    lid_item: i32 = -1
+    reports: Vec<Report> = []
+    wait: f32 = 0.0
+    study: f32 = 0.0
+    rub: f32 = 0.0
+    rub_from: math.Vec3 = math.Vec3.ZERO
+    /// Where the tape was last seen, as one of `H_*`.
+    place: i32 = -1
+    visit: i32 = -1
+    laid: [i32; 3] = [-1; 3]
+    till: bool = false
+    /// Tonight's receipt has been torn off and dealt with.
+    torn: bool = false
+    lead: u64 = 1
+    joy: i32 = -1
+    stick: math.Vec2 = math.Vec2.ZERO
+    fire: bool = false
+    /// A bare hand is steering the game on the counter TV, or nobody has hold of a cabinet.
+    console: bool = false
+    drag: math.Vec3 = math.Vec3.ZERO
+    /// Where each hand pinches, then where each fingertip is.
+    fingers: [math.Vec3; 4] = [math.Vec3.ZERO; 4]
+}
+
+fn Clerk.new(mut w: bxr.World, k: Kit) -> Clerk {
+    let desk = Desk.new(mut w,k)
+    let faces = Vec<bxr.Entity>.new()
+    let bodies = stock_room(mut w,k,mut faces)
+    let things = Vec<Thing>.new()
+    for _ in 0..THINGS { things.push(Thing {}) }
+    let c = Clerk { desk, things, bodies, faces }
+    w.set_shown(c.desk.root,false)
+    w.set_shown(c.desk.bubble,false)
+    w.set_shown(c.desk.caption,false)
+    for e in c.desk.halos { w.set_shown(e,false) }
+    c
+}
+
+/// Out of the headset. The flat game draws its own case and tape.
+fn Clerk.sleep(mut c: Clerk, mut w: bxr.World, mut r: Room) {
+    if !c.live { return }
+    c.live = false
+    for i in 0..THINGS { c.things[i] = Thing {}; w.set_shown(c.bodies[i],false) }
+    c.grip = [-1; 2]
+    c.visit = -1
+    c.place = -1
+    c.laid = [-1; 3]
+    c.reports.truncate(0)
+    c.till = false
+    c.joy = -1
+    c.stick = math.Vec2.ZERO
+    c.fire = false
+    w.set_shown(c.desk.root,false)
+    w.set_shown(c.desk.bubble,false)
+    w.set_shown(c.desk.caption,false)
+    for e in c.desk.halos { w.set_shown(e,false) }
+    w.set_shown(r.card,true)
+    r.taken.truncate(0)
+    r.till_open = false
+    r.torn = false
+    r.last_rev = 0
+}
+
+fn Clerk.tell(mut c: Clerk, deed: i32, x: i32, y: i32, hand: u64) {
+    c.reports.push(Report { deed, x, y, hand: hand.to_i32() })
+}
+fn Clerk.cue(mut c: Clerk, sound: i32, hand: u64) { c.tell(D_CUE,sound,0,hand) }
+
+fn Clerk.find(c: Clerk, id: i32) -> i32 {
+    if id < 0 { return -1 }
+    for i in 0..CASES { if c.things[i].id == id { return i.to_i32() } }
+    -1
+}
+
+/// A case lying on its back with the cover up, the top pointing the way it was held.
+fn flat_on(p: bxr.input.Pose, y: f32) -> bxr.input.Pose {
+    let up = p.rot.mul_vec3(math.Vec3.Y)
+    let out = p.rot.mul_vec3(math.Vec3.Z)
+    let way = up.sub(out.scale(up.y))
+    let yaw = if way.x*way.x+way.z*way.z > 0.0004 { bxr.input.heading_of(way) } else { 0.0 }
+    at(p.pos.x,y,p.pos.z,yaw,-HALF)
+}
+
+fn bin_slot(i: i32, level: f32) -> bxr.input.Pose {
+    bin_pose().compose(at(0.0,0.226+level,0.17-i.to_f32()*0.125,0.0,-0.36))
+}
+fn mat_pose(level: f32) -> bxr.input.Pose { at(0.03,1.098+level,-0.6,0.0,-0.469) }
+
+/// Where a tape goes in, and where it sits once it has popped back out.
+fn mouth(h: i32, format: i32, level: f32, out: bool) -> bxr.input.Pose {
+    if h == H_REWINDER { return rewind_pose().compose(at(0.0,level+(if out { 0.135 } else { 0.096 }),-0.019,0.0,-HALF+(if out { 0.22 } else { 0.0 }))) }
+    if h == H_CONSOLE { return at(-1.082,1.113+level+(if out { 0.05 } else { 0.0 }),-0.346,0.039) }
+    let deck = if format == F_DVD { at(-1.353,1.016,-0.788,0.096) } else { player_pose() }
+    deck.compose(at(-0.05,0.017+level,if out { 0.225 } else { 0.06 },0.0,-HALF))
+}
+fn deck_hand(kind: i32) -> i32 { if kind == Z_DECK { H_REWINDER } else if kind == Z_CONSOLE { H_CONSOLE } else { H_PLAYER } }
+
+fn Clerk.put(mut c: Clerk, id: i32, p: bxr.input.Pose, role: i32, slot: i32 = -1) -> i32 {
+    let best = -1i32
+    for i in 0..CASES {
+        let t = c.things[i]
+        if t.id < 0 { best = i.to_i32(); break }
+    }
+    if best < 0 {
+        // Something has to go back on the shelf. Never what is in hand, for sale, or being repaired.
+        for i in 0..CASES {
+            let t = c.things[i]
+            if t.hand < 0 && (t.role == ROLE_LOOSE || t.role == ROLE_BIN) { best = i.to_i32(); break }
+        }
+    }
+    if best < 0 { return -1 }
+    c.things[best.to_u64()] = Thing { id, pose: p, home: p, pinned: true, role, slot }
+    best
+}
+
+fn Clerk.drop_all_of(mut c: Clerk, i: u64) {
+    let h = c.things[i].hand
+    if h >= 0 { c.grip[h.to_u64()] = -1 }
+    c.things[i] = Thing {}
+}
+
+/// Makes the things on the counter agree with the ledger.
+fn Clerk.supply(mut c: Clerk, s: Store, mut r: Room, ctl: [f32]) {
+    let a = s.a
+    let level = r.level
+    // The till counts a visit once it is paid for. The customer is there until they leave.
+    let visit = a.day*997+a.tonight-(if a.phase == P_RECEIPT { 1 } else { 0 })
+    if c.visit != visit {
+        c.visit = visit
+        c.till = false
+        c.torn = false
+        c.laid = [-1; 3]
+        for i in 0..THINGS {
+            let t = c.things[i]
+            if t.id < 0 || i == I_PENCIL.to_u64() || i == I_SWAB.to_u64() || i == I_TAPE.to_u64() { continue }
+            if i < CASES && (t.hand >= 0 || t.role == ROLE_BIN) { c.things[i].role = if t.role==ROLE_BIN { ROLE_BIN } else { ROLE_LOOSE }; continue }
+            c.drop_all_of(i)
+        }
+    }
+    let closed = a.phase >= P_CLOSED || a.realm != 0
+    for i in 0..CASES {
+        let t = c.things[i]
+        if t.id < 0 { continue }
+        let state = s.stock[t.id.to_u64()].status
+        let sold = a.phase == P_RECEIPT && a.last_grade > 0 && a.last_title == t.id && (state == S_RENTED || a.mode == M_CHALLENGE)
+        if sold {
+            // The customer has gone home with it.
+            if ctl[18] > 0.5 && t.hand < 0 { c.drop_all_of(i); continue }
+            c.things[i].role = ROLE_SOLD
+            continue
+        }
+        if closed || (state != S_SHELF && state != S_BIN && state != S_MISPLACED) { c.drop_all_of(i); continue }
+        if state == S_SHELF && (t.role == ROLE_BIN || t.role == ROLE_RETURN) && t.hand < 0 && t.fly <= 0.0 { c.drop_all_of(i); continue }
+        if t.role == ROLE_RETURN && a.return_id != t.id { c.things[i].role = ROLE_BIN }
+        if t.role == ROLE_SOLD { c.things[i].role = ROLE_LOOSE }
+    }
+    if !closed {
+        let lay = ctl[20] < 0.5 && a.phase == P_REQUEST && a.mode != M_NIGHTMARE
+        for j in 0..3u64 {
+            let id = if lay { ctl[7+j].to_i32() } else { -1i32 }
+            if id == c.laid[j] { continue }
+            // Sent to the aisles after all, so what was on the counter goes back there.
+            let old = c.find(c.laid[j])
+            if ctl[20] > 0.5 && old >= 0 && c.things[old.to_u64()].hand < 0 && c.things[old.to_u64()].role == ROLE_PICK { c.drop_all_of(old.to_u64()) }
+            c.laid[j] = id
+            if s.valid(id) && c.find(id) < 0 { let _ = c.put(id,choice_pose(j,level),ROLE_PICK) }
+        }
+        if a.phase == P_RETURN && c.find(a.return_id) < 0 { let _ = c.put(a.return_id,mat_pose(level),ROLE_RETURN) }
+        if s.valid(a.selected) && c.find(a.selected) < 0 { let _ = c.put(a.selected,mat_pose(level),ROLE_LOOSE) }
+        for i in 0..s.stock.len() {
+            let state = s.stock[i].status
+            let id = i.to_i32()
+            if (state != S_BIN && state != S_MISPLACED) || c.find(id) >= 0 { continue }
+            let used = 0i32
+            for j in 0..CASES { let t = c.things[j]; if t.id >= 0 && t.slot >= 0 { used = used | (1i32 << t.slot) } }
+            let slot = 0i32
+            while slot < BIN_SLOTS && (used & (1i32 << slot)) != 0 { slot += 1 }
+            if slot >= BIN_SLOTS { break }
+            let _ = c.put(id,bin_slot(slot,level),ROLE_BIN,slot)
+        }
+    }
+    let changed = false
+    let taken = Vec<i32>.new()
+    for i in 0..CASES {
+        let id = c.things[i].id
+        if id < 0 { continue }
+        taken.push(id)
+        if !r.has_taken(id) { changed = true }
+    }
+    if changed || taken.len() != r.taken.len() {
+        r.taken = taken
+        r.last_rev = 0
+    }
+    for i in 0..CASES {
+        let id = c.things[i].id
+        if id >= 0 { let _ = r.make_slot(s,id) }
+    }
+    if ctl[20] > 0.5 { for j in 0..3u64 { let id = ctl[7+j].to_i32(); if s.valid(id) { let _ = r.make_slot(s,id) } } }
+    let counter = a.guest >= 0 && !closed && a.mode != M_CHALLENGE && a.mode != M_NIGHTMARE
+    // A scanned card stays in the fingers until they open.
+    let carded = c.things[I_CARD.to_u64()]
+    c.keep(I_CARD.to_u64(),(counter && a.card != 0 && carded.id >= 0 && carded.hand >= 0) || counter && a.card == 0 && (a.phase == P_REQUEST || a.phase == P_APPROVED) && (!s.rated() || a.verified == 0 || a.phase == P_REQUEST),at(0.292,0.966+level,-0.655,-0.22,-HALF))
+    c.keep(I_CASH.to_u64(),counter && a.phase == P_APPROVED && a.card != 0 && a.scanned != 0,at(0.1,0.97+level,-0.66,0.16,-HALF))
+    c.keep(I_SLIP.to_u64(),a.phase == P_RECEIPT && a.last_total > 0 && !c.torn,till_pose().compose(at(0.407,0.285+level,0.066,0.0,-0.19)))
+    if a.phase != P_APPROVED { c.till = false }
+    let kit = kit_pose()
+    c.keep(I_PENCIL.to_u64(),!closed,kit.compose(at(-0.03,0.082+level,0.055,0.0,-0.5,-0.22)))
+    c.keep(I_SWAB.to_u64(),!closed,kit.compose(at(0.02,0.082+level,0.06,0.0,-0.5,0.16)))
+    r.till_open = c.till
+    let slip = c.things[I_SLIP.to_u64()]
+    r.torn = c.torn || slip.hand >= 0 || (slip.id >= 0 && !slip.pinned)
+}
+
+/// Something the counter provides. It exists while it is needed and always knows its way home.
+fn Clerk.keep(mut c: Clerk, i: u64, on: bool, home: bxr.input.Pose) {
+    let t = c.things[i]
+    if !on { if t.id >= 0 { c.drop_all_of(i) }; return }
+    if t.id < 0 { c.things[i] = Thing { id: 0, pose: home, home, pinned: true }; return }
+    c.things[i].home = home
+}
+
+/// Keeps the tape where the ledger says it is, unless a report about it is still on its way.
+fn Clerk.follow_tape(mut c: Clerk, s: Store, level: f32) {
+    let i = I_TAPE.to_u64()
+    let a = s.a
+    if !s.valid(a.selected) || a.realm != 0 {
+        if c.things[i].id >= 0 { c.drop_all_of(i) }
+        c.place = -1
+        return
+    }
+    if c.things[i].id < 0 { c.things[i] = Thing { id: 0, pinned: true }; c.place = -1 }
+    if c.wait > 0.0 { return }
+    let format = s.stock[a.selected.to_u64()].format
+    let h = c.things[i].hand
+    if a.hand == H_OUTSIDE {
+        if c.place != H_OUTSIDE && h < 0 {
+            let p = if c.place >= H_REWINDER { mouth(c.place,format,level,true) } else { at(0.0,1.0+level,-0.36,0.0,-HALF) }
+            c.things[i].home = p
+            c.things[i].pinned = true
+            if c.place < 0 { c.things[i].pose = p }
+        }
+        c.place = H_OUTSIDE
+        return
+    }
+    if h >= 0 { c.grip[h.to_u64()] = -1; c.things[i].hand = -1 }
+    c.things[i].pinned = true
+    c.things[i].resting = false
+    c.place = a.hand
+    if a.hand >= H_REWINDER { c.things[i].home = mouth(a.hand,format,level,false) }
+}
+
+fn in_case(base: bxr.input.Pose, format: i32) -> bxr.input.Pose {
+    base.compose(at(0.0,0.0,0.002,0.0,0.0,if format == F_VHS { HALF } else { 0.0 }))
+}
+
+// ── Reaching ───────────────────────────────────────────────────────────────────────────────────
+
+fn from_box(p: bxr.input.Pose, size: math.Vec3, q: math.Vec3) -> f32 {
+    bxr.interact.Shape.Box { half: size.scale(0.5) }.distance(p,math.Vec3.ONE,q)
+}
+
+/// Close enough to touch always beats something pointed at. `margin` is how far the hand may miss by.
+fn Reach.test(mut b: Reach, a: bxr.interact.Actor, range: f32, p: bxr.input.Pose, size: math.Vec3, kind: i32, arg: i32, margin: f32, favour: f32 = 0.0) {
+    let radius2 = size.length_sq()*0.25
+    let edge = std.f32.sqrt(radius2)+margin
+    if margin > 0.0 && p.pos.sub(a.pinch).length_sq() < edge*edge {
+        let d = from_box(p,size,a.pinch)
+        if d < margin {
+            // Prefer what the hand is nearest the middle of when it is inside several things at once.
+            let score = d-favour+p.pos.distance(a.pinch)*0.12
+            if !b.near || score < b.score {
+                b.kind = kind
+                b.arg = arg
+                b.near = true
+                b.score = score
+                b.at = p.pos
+                b.where = p
+                b.size = size
+            }
+            return
+        }
+    }
+    if b.near || range <= 0.0 { return }
+    let delta = p.pos.sub(a.aim.pos)
+    let dir = a.aim.forward()
+    let along = delta.dot(dir)
+    if along < -0.1 || along > range+0.6 || delta.length_sq()-along*along > radius2 { return }
+    let shape = bxr.interact.Shape.Box { half: size.scale(0.5) }
+    let .Some(d) = shape.raycast(p,math.Vec3.ONE,a.aim.pos,dir) else { return }
+    if d-favour >= b.score || d > range { return }
+    b.kind = kind
+    b.arg = arg
+    b.score = d-favour
+    b.at = a.aim.pos.add(dir.scale(d))
+    b.normal = shape.normal(p,math.Vec3.ONE,b.at)
+    b.where = p
+    b.size = size
+}
+
+/// A fingertip only presses what it is actually inside.
+fn Reach.poke(mut b: Reach, a: bxr.interact.Actor, p: bxr.input.Pose, size: math.Vec3, kind: i32, arg: i32) {
+    if p.pos.sub(a.tip).length_sq() > size.length_sq()*0.25+0.0001 { return }
+    if from_box(p,size,a.tip) <= 0.0 { b.tip = kind; b.tip_arg = arg }
+}
+
+fn pokes(kind: i32) -> bool {
+    kind == Z_REWIND || kind == Z_PLAY || kind == Z_EJECT || kind == Z_BUTTON || kind == Z_MODEM || kind == Z_POWER || kind == Z_CLUE || kind == Z_GUM
+}
+
+fn Clerk.feel(c: Clerk, w: bxr.World, s: Store, r: Room, act: bxr.interact.Actor, i: u64, range: f32) -> Reach {
+    let b = Reach {}
+    let a = s.a
+    if a.realm != 0 {
+        for j in 0..3u64 {
+            b.test(act,4.0,clue_pose(j),v(0.45,0.62,0.19),Z_CLUE,j.to_i32(),0.03)
+            b.poke(act,clue_pose(j),v(0.45,0.62,0.19),Z_CLUE,j.to_i32())
+        }
+        return b
+    }
+    for k in 0..THINGS {
+        let t = c.things[k]
+        if t.id < 0 || t.hand == i.to_i32() || t.fly > 0.0 { continue }
+        let far = if t.hand >= 0 { 0.0 } else { range }
+        if k == I_TAPE.to_u64() {
+            // A tape is out of reach inside a shut case or a running deck.
+            if a.hand == H_CLOSED || a.hand == H_PLAYER { continue }
+            let p = if a.hand == H_OPEN { c.packed(s) } else { t.pose }
+            b.test(act,far,p,item_size(k),Z_TAPE,k.to_i32(),0.07,0.05)
+        } else if k < CASES {
+            b.test(act,far,t.pose,item_size(k),Z_CASE,k.to_i32(),0.075)
+            if t.id == a.selected && a.hand != H_CLOSED {
+                b.test(act,far,local(t.pose,-0.18,0.0,0.0),v(0.184,0.288,0.033),Z_BOX,k.to_i32(),0.05,0.02)
+            }
+        } else { b.test(act,far,t.pose,item_size(k),Z_HAND,k.to_i32(),0.07,0.03) }
+    }
+    for z in c.desk.zones {
+        let p = local(z.where,0.0,0.0,0.0)
+        p.pos.y += r.level
+        b.test(act,range,p,z.size,z.kind,z.value,0.0)
+        b.poke(act,p,z.size,z.kind,z.value)
+    }
+    let dir = act.aim.forward()
+    for n in 0..r.zones.len() {
+        let z = r.zones[n]
+        let p = z.where
+        if z.desk { p.pos.y += r.level }
+        if z.kind == Z_SHELF {
+            if n == r.dino_zone || p.pos.sub(act.pinch).length_sq() > (range+0.4)*(range+0.4) { continue }
+            if s.stock[z.value.to_u64()].status != S_SHELF || r.has_taken(z.value) { continue }
+            let far = if p.rot.mul_vec3(math.Vec3.Z).dot(dir) > 0.14 { 0.0 } else { range }
+            b.test(act,far,p,z.size,Z_SHELF,z.value,0.045)
+            continue
+        }
+        if pokes(z.kind) {
+            b.test(act,range,p,z.size,z.kind,z.value,0.0)
+            b.poke(act,p,z.size,z.kind,z.value)
+        } else if z.kind == Z_CANDY || z.kind == Z_SODA || z.kind == Z_POPCORN || z.kind == Z_MERCH || z.kind == Z_KIT || z.kind == Z_PHONE || z.kind == Z_CD || z.kind == Z_ARCADE {
+            b.test(act,range,p,z.size,z.kind,z.value,0.02,-0.05)
+        } else if z.kind == Z_TV || z.kind == Z_SECURITY || z.kind == Z_STAIR || z.kind == Z_RETURN || (z.kind == Z_AISLE && a.mode == M_NIGHTMARE) {
+            b.test(act,range,p,z.size,z.kind,z.value,0.02,-0.05)
+        }
+    }
+    let screen = pc_screen()
+    b.test(act,if range > 0.0 { 4.0 } else { 1.0 },screen,v(PC_W,PC_H,0.012),Z_XR_KEY,0,0.0)
+    b.poke(act,local(screen,0.0,0.0,-0.004),v(PC_W,PC_H,0.034),Z_XR_KEY,0)
+    if b.tip == Z_XR_KEY { b.kind = Z_XR_KEY; b.near = true; b.at = act.tip }
+    b
+}
+
+fn Clerk.packed(c: Clerk, s: Store) -> bxr.input.Pose {
+    let k = c.find(s.a.selected)
+    if k < 0 { return c.things[I_TAPE.to_u64()].pose }
+    in_case(c.things[k.to_u64()].pose,s.stock[s.a.selected.to_u64()].format)
+}
+
+// ── Taking hold ────────────────────────────────────────────────────────────────────────────────
+
+fn Clerk.take(mut c: Clerk, k: u64, i: u64, act: bxr.interact.Actor, near: bool) {
+    let t = c.things[k]
+    if t.hand >= 0 { c.grip[t.hand.to_u64()] = -1 }
+    c.from[i] = t
+    c.things[k].hand = i.to_i32()
+    c.things[k].pinned = false
+    c.things[k].resting = false
+    c.things[k].slot = -1
+    c.things[k].lost = 0.0
+    // Keep hold of it exactly where it was touched. Something fetched from afar arrives in a comfortable grip.
+    let pen = k == I_PENCIL.to_u64() || k == I_SWAB.to_u64()
+    c.things[k].rel = if near { act.grip.relative(t.pose) } else if pen { at(0.0,-0.004,-0.075,0.0,-HALF-0.5) } else { at(0.0,0.066,-0.051,0.0,0.74) }
+    c.things[k].fly = if near { 0.0 } else { 0.2 }
+    c.grip[i] = k.to_i32()
+    c.since[i] = 0.0
+    c.armed[i] = false
+    c.study = 0.0
+    c.rub = 0.0
+}
+
+fn Clerk.snack(mut c: Clerk, sku: i32, i: u64, act: bxr.interact.Actor, b: Reach, s: Store) {
+    if s.a.qty(sku) < 1 {
+        c.tell(D_DEVICE,if sku == SN_POPCORN { Z_POPCORN } else { Z_CANDY },sku,i)
+        return
+    }
+    let k = I_SNACK.to_u64()+sku.to_u64()
+    if c.things[k].hand >= 0 { return }
+    if (s.a.basket & (1i32 << sku)) != 0 { c.tell(D_DEVICE,Z_CANDY,-1,i); return }
+    let p = bxr.input.Pose { pos: b.at, rot: act.grip.rot }
+    c.things[k] = Thing { id: 0, pose: p, home: p }
+    c.take(k,i,act,false)
+    c.cue(C_PICKUP,i)
+}
+
+fn tool_for(s: Store) -> i32 { if s.valid(s.a.selected) && s.stock[s.a.selected.to_u64()].damage > 1 { I_PENCIL } else { I_SWAB } }
+
+/// A squeeze or a trigger pull.
+fn Clerk.use(mut c: Clerk, i: u64, act: bxr.interact.Actor, s: Store, r: Room) {
+    let b = c.reach[i]
+    let a = s.a
+    c.lead = i
+    if b.kind == Z_CASE || b.kind == Z_BOX {
+        let k = b.arg.to_u64()
+        let t = c.things[k]
+        if b.kind == Z_BOX { c.tell(D_LID,t.id,0,i); return }
+        if t.hand >= 0 {
+            // The other hand has it already. Pull this one away to open the lid, or let go of the first to swap hands.
+            c.lid = i.to_i32()
+            c.lid_from = act.pinch
+            c.lid_item = k.to_i32()
+            return
+        }
+        c.take(k,i,act,b.near)
+        c.tell(D_TAKE,t.id,0,i)
+        return
+    }
+    if b.kind == Z_TAPE {
+        let k = I_TAPE.to_u64()
+        if a.hand == H_OPEN {
+            c.things[k].pose = c.packed(s)
+            c.tell(D_OUT,0,0,i)
+            c.wait = ANSWER
+        } else if a.hand >= H_REWINDER {
+            c.tell(D_KEY,Z_EJECT,if a.hand == H_REWINDER { Z_DECK } else { Z_CONSOLE },i)
+            c.wait = ANSWER
+        } else { c.cue(C_PICKUP,i) }
+        c.take(k,i,act,b.near)
+        return
+    }
+    if b.kind == Z_HAND {
+        let k = b.arg.to_u64()
+        // Two thin tools in one pot are hard to tell apart by pointing. Bring the one the job needs.
+        if !b.near && (k == I_PENCIL.to_u64() || k == I_SWAB.to_u64()) {
+            let need = tool_for(s).to_u64()
+            if c.things[need].hand < 0 { k = need }
+        }
+        c.take(k,i,act,b.near)
+        c.cue(if k == I_SLIP.to_u64() { C_TEAR } else if k == I_CARD.to_u64() { C_CARD } else { C_PICKUP },i)
+        return
+    }
+    if b.kind == Z_SHELF {
+        let p = b.where
+        let k = c.put(b.arg,p,ROLE_LOOSE)
+        if k < 0 { return }
+        c.take(k.to_u64(),i,act,b.near)
+        c.tell(D_TAKE,b.arg,1,i)
+        return
+    }
+    if b.kind == Z_CANDY { c.snack(SN_CANDY,i,act,b,s); return }
+    if b.kind == Z_SODA { c.snack(SN_SODA,i,act,b,s); return }
+    if b.kind == Z_POPCORN { c.snack(SN_POPCORN,i,act,b,s); return }
+    if b.kind == Z_MERCH { c.snack(if b.at.x < 3.43 { SN_SHIRT } else { SN_FIGURE },i,act,b,s); return }
+    if b.kind == Z_KIT {
+        let k = tool_for(s)
+        if c.things[k.to_u64()].hand < 0 { c.take(k.to_u64(),i,act,false); c.cue(C_PICKUP,i) }
+        return
+    }
+    if b.kind == Z_XR_KEY { c.tell(D_ENTER,0,0,i); return }
+    if b.kind != Z_NOTHING { c.press(b.kind,b.arg,i) }
+}
+
+fn Clerk.press(mut c: Clerk, kind: i32, arg: i32, i: u64) {
+    c.lead = i
+    if kind == Z_BUTTON {
+        if arg == K_TOTAL { c.till = true }
+        if arg < 8 { c.desk.pressed[arg.to_u64()] = 1.0 }
+        c.tell(D_PRESS,arg,0,i)
+        return
+    }
+    if kind == Z_REWIND || kind == Z_PLAY || kind == Z_EJECT {
+        // The quick rewinder's keys carry no deck number.
+        c.tell(D_KEY,kind,if arg == 0 { Z_DECK } else { arg },i)
+        return
+    }
+    c.tell(D_DEVICE,kind,arg,i)
+}
+
+// ── Holding ────────────────────────────────────────────────────────────────────────────────────
+
+/// What a held thing does just by being somewhere.
+fn Clerk.work(mut c: Clerk, i: u64, k: u64, act: bxr.interact.Actor, s: Store, r: Room, f: bxr.input.Frame) {
+    let a = s.a
+    let t = c.things[k]
+    let scan = from_box(t.pose,item_size(k),scan_point(r.level))
+    let scans = k < CASES || k == I_CARD.to_u64() || k >= I_SNACK.to_u64() || (k == I_TAPE.to_u64() && a.wrong_case != 0)
+    if scans && c.armed[i] && scan < 0.055 && t.fly <= 0.0 {
+        c.armed[i] = false
+        c.lead = i
+        if k < CASES { c.tell(D_SCAN,t.id,0,i) }
+        else if k == I_CARD.to_u64() { c.tell(D_CARD,0,0,i) }
+        else if k == I_TAPE.to_u64() { c.tell(D_SCAN,a.return_id,1,i) }
+        else if (a.basket & (1i32 << (k-I_SNACK.to_u64()).to_i32())) == 0 { c.tell(D_SNACK,(k-I_SNACK.to_u64()).to_i32(),1,i) }
+    } else if scan > 0.10 { c.armed[i] = true }
+    // Holding something up to read it.
+    let way = t.pose.pos.sub(f.head.pos)
+    let far = way.length()
+    let looking = far < 0.56 && far > 0.05 && f.head.forward().dot(way) > 0.86*far
+    let wants = (k == I_TAPE.to_u64() && a.hand == H_OUTSIDE && a.checked == 0 && a.wrong_case == 0) ||
+        (k == I_CARD.to_u64() && a.guest == 0 && a.verified == 0)
+    if wants && looking && c.wait <= 0.0 {
+        c.study += f.dt
+        if c.study > 0.65 {
+            c.study = 0.0
+            c.wait = ANSWER
+            c.lead = i
+            c.tell(if k == I_TAPE.to_u64() { D_CHECK } else { D_LOOK },0,0,i)
+        }
+    } else if wants { c.study = std.f32.max(0.0,c.study-f.dt*2.0) }
+    if k == I_TAPE.to_u64() && a.hand == H_OUTSIDE && c.wait <= 0.0 && c.since[i] > 0.3 {
+        // Decks pull a tape out of the fingers once it is far enough in.
+        let deck = c.nearest_deck(s,t.pose.pos,r.level,0.062)
+        if deck != 0 { c.insert(deck,i) }
+    }
+    if k == I_CASH.to_u64() && !c.till && t.pose.pos.distance(drawer_point(r.level)) < 0.3 { c.till = true; c.cue(C_COINS,i) }
+    if k == I_PENCIL.to_u64() || k == I_SWAB.to_u64() {
+        let tip = t.pose.point(v(0.0,0.075,0.0))
+        let tape = c.things[I_TAPE.to_u64()]
+        // Any part of the tool will do. Nobody should have to aim a cotton swab.
+        if from_box(tape.pose,item_size(I_TAPE.to_u64()),t.pose.pos) < from_box(tape.pose,item_size(I_TAPE.to_u64()),tip) { tip = t.pose.pos }
+        if tape.id >= 0 && a.hand == H_OUTSIDE && from_box(tape.pose,item_size(I_TAPE.to_u64()),tip) < 0.05 {
+            // Count movement across the tape itself, so waving both hands about together repairs nothing.
+            let on = tape.pose.rot.conjugate().mul_vec3(tip.sub(tape.pose.pos))
+            let moved = std.f32.min(on.distance(c.rub_from),0.04)
+            c.rub_from = on
+            let old = c.rub
+            c.rub += moved+act.angular_vel.length()*f.dt*0.03
+            if (old*18.0).to_i32() != (c.rub*18.0).to_i32() { c.tell(D_TICK,0,0,i) }
+            if c.rub > 0.42 && c.wait <= 0.0 {
+                c.rub = 0.0
+                c.wait = ANSWER
+                c.lead = i
+                c.tell(D_FIX,if k == I_PENCIL.to_u64() { 2 } else { 1 },0,i)
+            }
+        }
+    }
+}
+
+fn Clerk.nearest_deck(c: Clerk, s: Store, p: math.Vec3, level: f32, within: f32) -> i32 {
+    let format = s.stock[s.a.selected.to_u64()].format
+    let best = 0i32
+    let near = within
+    for kind in [Z_DECK,Z_VCR,Z_DVD,Z_CONSOLE] {
+        let hand = deck_hand(kind)
+        let slot = mouth(hand,if kind == Z_DVD { F_DVD } else { F_VHS },level,false).pos
+        let front = mouth(hand,if kind == Z_DVD { F_DVD } else { F_VHS },level,true).pos
+        let d = std.f32.min(p.distance(slot),p.distance(front))
+        if d < near { near = d; best = kind }
+    }
+    best
+}
+
+fn Clerk.insert(mut c: Clerk, deck: i32, i: u64) {
+    let k = I_TAPE.to_u64()
+    c.things[k].hand = -1
+    c.things[k].pinned = true
+    c.things[k].home = c.things[k].pose
+    c.grip[i] = -1
+    c.wait = ANSWER
+    c.lead = i
+    c.tell(D_LOAD,deck,0,i)
+}
+
+// ── Letting go ─────────────────────────────────────────────────────────────────────────────────
+
+fn Clerk.let_go(mut c: Clerk, i: u64, act: bxr.interact.Actor, s: Store, r: Room, assist: bool) {
+    let k = c.grip[i].to_u64()
+    let a = s.a
+    c.grip[i] = -1
+    c.lead = i
+    c.things[k].hand = -1
+    c.things[k].vel = act.linear_vel
+    c.things[k].resting = false
+    let t = c.things[k]
+    let p = t.pose.pos
+    let level = r.level
+    if k < CASES {
+        let was = c.from[i]
+        if c.since[i] < TAP && (t.fly > 0.0 || p.distance(was.pose.pos) < 0.035) {
+            c.things[k] = was
+            c.things[k].hand = -1
+            c.tell(D_LID,t.id,0,i)
+            return
+        }
+        // Handed across, or slid at least as far as the customer can reach.
+        let slid = p.x.abs() < 0.5 && p.y > 0.9 && (p.z < (if assist { -0.5 } else { -0.6 }) || (p.z < -0.3 && act.linear_vel.z < -0.5))
+        if t.role == ROLE_SOLD && (over_counter(p) || slid) { c.things[k].pinned = true; c.things[k].home = at(-0.085,1.12,-1.16,PI); c.tell(D_GIVE,t.id,0,i); return }
+        let state = s.stock[t.id.to_u64()].status
+        let bin = bin_pose().pos
+        if (state == S_BIN || state == S_MISPLACED) && (p.x-bin.x).abs() < 0.36 && (p.z-bin.z).abs() < 0.42 && p.y > 0.95 && p.y < 1.75 {
+            let used = 0i32
+            for j in 0..CASES { let o = c.things[j]; if o.id >= 0 && o.slot >= 0 { used = used | (1i32 << o.slot) } }
+            let slot = 0i32
+            while slot < BIN_SLOTS-1 && (used & (1i32 << slot)) != 0 { slot += 1 }
+            c.things[k].slot = slot
+            c.things[k].pinned = true
+            c.things[k].home = bin_slot(slot,level)
+            c.tell(if state == S_BIN { D_PARK } else { D_PUT_BACK },t.id,0,i)
+            return
+        }
+        // Its own gap on the shelf, then any other shelf it was pushed into.
+        let best = -1i32
+        let wrong = -1i32
+        let near = if assist { 0.34f32 } else { 0.24f32 }
+        let other = 0.17f32
+        let from = act.aim.pos
+        let dir = act.aim.forward()
+        for n in 0..r.zones.len() {
+            let z = r.zones[n]
+            if z.kind == Z_DISPLAY && state == S_SHELF && t.role != ROLE_SOLD && from_box(z.where,z.size,p) < 0.13 {
+                c.tell(D_DISPLAY,t.id,z.value,i)
+                c.drop_all_of(k)
+                return
+            }
+            if z.kind != Z_SHELF || n == r.dino_zone { continue }
+            let d = z.where.pos.distance(p)
+            if z.value == t.id {
+                if d < near { near = d; best = n.to_i32() }
+                else if assist && best < 0 {
+                    let way = z.where.pos.sub(from)
+                    let along = way.dot(dir)
+                    if along > 0.0 && along < 3.4 && way.sub(dir.scale(along)).length() < 0.16 { best = n.to_i32() }
+                }
+            } else if d < other { other = d; wrong = n.to_i32() }
+        }
+        if best >= 0 {
+            c.things[k].home = r.zones[best.to_u64()].where
+            c.things[k].pinned = true
+            c.things[k].fly = 0.16
+            if state == S_SHELF { c.things[k].role = ROLE_BIN; c.tell(D_PUT_BACK,t.id,1,i) }
+            else { c.tell(D_SHELVE,t.id,1,i) }
+            return
+        }
+        if wrong >= 0 && t.role != ROLE_SOLD {
+            c.things[k].home = local(r.zones[wrong.to_u64()].where,0.0,0.0,0.062)
+            c.things[k].pinned = true
+            if state != S_SHELF { c.tell(D_SHELVE,t.id,0,i) } else { c.cue(C_PUTDOWN,i) }
+        }
+        return
+    }
+    if k == I_TAPE.to_u64() {
+        if a.hand != H_OUTSIDE || c.wait > 0.0 { return }
+        let deck = c.nearest_deck(s,p,level,0.17)
+        let box = c.find(a.selected)
+        if box >= 0 && from_box(c.things[box.to_u64()].pose,item_size(0),p) < 0.055 && deck == 0 {
+            c.things[k].pinned = true
+            c.things[k].home = c.packed(s)
+            c.wait = ANSWER
+            c.tell(D_PACK,0,0,i)
+        } else if deck != 0 { c.insert(deck,i) }
+        return
+    }
+    if k == I_CARD.to_u64() || k == I_CASH.to_u64() || k == I_PENCIL.to_u64() || k == I_SWAB.to_u64() {
+        // Small things find their own way home, so nobody has to look for a card under the counter.
+        c.things[k].pinned = true
+        c.cue(C_PUTDOWN,i)
+        if k == I_CARD.to_u64() && over_counter(p) && s.rated() { c.tell(D_HAND_BACK,0,0,i) }
+        if k == I_CASH.to_u64() && (p.distance(drawer_point(level)) < 0.36 || from_box(till_pose().compose(at(0.0,0.2+level,0.05)),v(0.6,0.5,0.6),p) <= 0.0) { c.tell(D_PAY,0,0,i) }
+        return
+    }
+    if k == I_SLIP.to_u64() { if over_counter(p) { c.torn = true; c.drop_all_of(k); c.cue(C_CARD,i) }; return }
+    let sku = (k-I_SNACK.to_u64()).to_i32()
+    let billed = (a.basket & (1i32 << sku)) != 0
+    if on_mat(p) != billed || (over_counter(p) && !billed) { c.tell(D_SNACK,sku,if billed { 0 } else { 1 },i) }
+}
+
+// ── The world the things are in ────────────────────────────────────────────────────────────────
+
+/// How high the surface under a point is.
+fn support(r: Room, p: math.Vec3) -> f32 {
+    let best = 0.0f32
+    if p.x.abs() < 2.42 && p.z < -0.12 && p.z > -1.12 { best = 0.957+r.level }
+    let desk = office_pose().pos
+    if (p.x-desk.x).abs() < 0.8 && p.z > desk.z-0.42 { best = 0.772 }
+    for z in r.zones {
+        if !z.desk || pokes(z.kind) || z.kind == Z_CARD || z.kind == Z_TV || z.kind == Z_SECURITY || z.kind == Z_PC || z.kind == Z_SCANNER { continue }
+        let q = z.where.rot.conjugate().mul_vec3(p.sub(z.where.pos))
+        if q.x.abs() > z.size.x*0.5 || q.z.abs() > z.size.z*0.5 { continue }
+        let top = z.where.pos.y+r.level+z.size.y*0.5
+        if top < p.y+0.05 { best = std.f32.max(best,top) }
+    }
+    best
+}
+
+fn Clerk.fall(mut c: Clerk, r: Room, dt: f32) {
+    for i in 0..THINGS {
+        let t = c.things[i]
+        if t.id < 0 || t.hand >= 0 { continue }
+        if t.fly > 0.0 { t.fly -= dt }
+        if t.pinned {
+            let k = std.f32.clamp(dt*15.0,0.0,1.0)
+            t.pose = bxr.input.Pose { pos: t.pose.pos.lerp(t.home.pos,k), rot: t.pose.rot.slerp(t.home.rot,k) }
+            c.things[i] = t
+            continue
+        }
+        let half = if i < CASES || i == I_TAPE.to_u64() || i == I_SLIP.to_u64() { item_size(i).z*0.5 } else { item_size(i).y*0.5 }
+        let ground = support(r,t.pose.pos)
+        let y = ground+half+0.002
+        if !t.resting {
+            t.vel.y -= 9.8*dt
+            t.vel = t.vel.scale(1.0-std.f32.min(dt*0.6,0.3))
+            t.pose.pos = t.pose.pos.add(t.vel.scale(dt))
+            t.pose.pos.x = std.f32.clamp(t.pose.pos.x,-5.6,5.6)
+            t.pose.pos.z = std.f32.clamp(t.pose.pos.z,-9.4,3.0)
+            if t.pose.pos.y <= y && t.vel.y < 0.0 {
+                t.pose.pos.y = y
+                t.vel = if t.vel.y < -1.3 { v(t.vel.x*0.45,-t.vel.y*0.24,t.vel.z*0.45) } else { math.Vec3.ZERO }
+                if t.vel == math.Vec3.ZERO { t.resting = true; c.cue(C_PUTDOWN,c.lead) }
+            }
+        } else { t.pose.pos.y = y }
+        if t.resting || t.pose.pos.y < y+0.12 {
+            let up = t.pose.rot.mul_vec3(math.Vec3.Z)
+            let rest = if i < CASES || i == I_TAPE.to_u64() || i == I_SLIP.to_u64() { flat_on(t.pose,t.pose.pos.y) }
+                else { at(t.pose.pos.x,t.pose.pos.y,t.pose.pos.z,std.f32.atan2(up.x,up.z)) }
+            t.pose.rot = t.pose.rot.slerp(rest.rot,std.f32.clamp(dt*14.0,0.0,1.0))
+        }
+        // Nobody should have to crawl for a dropped tape. It is back on the counter a few seconds later.
+        let stray = t.resting && (ground < 0.5 || (i >= I_SNACK.to_u64() && !on_mat(t.pose.pos)))
+        t.lost = if stray { t.lost+dt } else { 0.0 }
+        c.things[i] = t
+        if t.lost > (if i < CASES || i == I_TAPE.to_u64() { 6.0 } else { 2.5 }) {
+            if i == I_SLIP.to_u64() { c.torn = true }
+            if i >= I_SLIP.to_u64() { c.drop_all_of(i); continue }
+            c.things[i].lost = 0.0
+            c.things[i].pinned = true
+            c.things[i].home = if i == I_TAPE.to_u64() { at(0.0,1.0+r.level,-0.36,0.0,-HALF) } else { mat_pose(r.level) }
+        }
+    }
+}
+
+// ── Once a frame ───────────────────────────────────────────────────────────────────────────────
+
+/// `frozen` while the clipboard is up: hands keep what they hold and can put it down, but take nothing new.
+fn Clerk.step(mut c: Clerk, mut w: bxr.World, s: Store, mut r: Room, t: bxr.input.Tracker, f: bxr.input.Frame, ctl: [f32], busy: [bool; 2], frozen: bool) {
+    let a = s.a
+    let dt = std.f32.min(f.dt,0.05)
+    let assist = ctl[1] > 0.5
+    let playing = ctl[2] > 4.5
+    if !c.live {
+        c.live = true
+        w.set_shown(c.desk.root,true)
+        w.set_shown(r.card,false)
+    }
+    w.set_shown(c.desk.root,a.realm == 0)
+    c.wait = std.f32.max(0.0,c.wait-dt)
+    c.supply(s,mut r,ctl)
+    c.follow_tape(s,r.level)
+    let acts = bxr.interact.actors(t,f)
+    c.stick = math.Vec2.ZERO
+    c.fire = false
+    c.console = playing && (ctl[19] >= 0.0 || acts[0].kind == bxr.abi.HAND_TRACKED_HAND)
+    let range = if assist { ctl[1] } else { 0.0f32 }
+    for i in 0..2u64 {
+        let act = acts[i]
+        c.fingers[i] = act.pinch
+        c.fingers[i+2] = act.tip
+        c.reach[i] = Reach {}
+        if t.hands[i].menu.down && !frozen { c.tell(D_MENU,0,0,i) }
+        if !t.hands[i].live {
+            // A hand that went out of sight for good lets go gently.
+            if c.grip[i] >= 0 { let k = c.grip[i].to_u64(); c.things[k].hand = -1; c.things[k].vel = math.Vec3.ZERO; c.grip[i] = -1 }
+            c.tip[i] = -1
+            continue
+        }
+        c.since[i] += dt
+        if c.grip[i] >= 0 {
+            let k = c.grip[i].to_u64()
+            if c.things[k].id < 0 || c.things[k].hand != i.to_i32() { c.grip[i] = -1; continue }
+            if !act.active { continue }
+            let goal = act.grip.compose(c.things[k].rel)
+            if c.things[k].fly > 0.0 {
+                c.things[k].fly -= dt
+                let g = std.f32.clamp(dt*19.0,0.0,1.0)
+                let now = c.things[k].pose
+                c.things[k].pose = bxr.input.Pose { pos: now.pos.lerp(goal.pos,g), rot: now.rot.slerp(goal.rot,g) }
+            } else { c.things[k].pose = goal }
+            c.lead = i
+            // The trigger flips the lid of a case held by the grip, for anyone playing one handed.
+            if !c.by_trigger[i] && act.kind == bxr.abi.HAND_CONTROLLER && act.select.down && k < CASES { c.tell(D_LID,c.things[k].id,0,i) }
+            let holding = if c.by_trigger[i] { act.select.held } else { act.grab.held }
+            if !holding { c.let_go(i,act,s,r,assist) } else if !frozen { c.work(i,k,act,s,r,f) }
+            continue
+        }
+        if c.lid == i.to_i32() { c.lift(i,act); continue }
+        if frozen || busy[i] || !act.active { c.tip[i] = -1; continue }
+        if playing && ctl[19] < 0.0 && act.kind == bxr.abi.HAND_TRACKED_HAND { c.gamepad(i,act); continue }
+        if playing && c.joystick(i,act) { continue }
+        c.reach[i] = c.feel(w,s,r,act,i,range)
+        let b = c.reach[i]
+        let code = if b.tip == Z_NOTHING { -1i32 } else { b.tip*1000+b.tip_arg }
+        if act.grab.down || act.select.down {
+            c.by_trigger[i] = !act.grab.down
+            c.tip[i] = code
+            c.use(i,act,s,r)
+        } else {
+            if code >= 0 && code != c.tip[i] && !act.grab.held {
+                if b.tip == Z_XR_KEY { c.tell(D_ENTER,0,0,i); c.lead = i } else { c.press(b.tip,b.tip_arg,i) }
+            }
+            c.tip[i] = code
+        }
+    }
+    c.fall(r,dt)
+    let _ = a
+}
+
+/// The second hand on a case. Drawing it away swings the lid. If the first hand lets go, this one keeps the case.
+fn Clerk.lift(mut c: Clerk, i: u64, act: bxr.interact.Actor) {
+    let k = c.lid_item.to_u64()
+    let t = c.things[k]
+    if t.id < 0 { c.lid = -1; return }
+    if t.hand < 0 && (act.grab.held || act.select.held) {
+        c.lid = -1
+        c.by_trigger[i] = !act.grab.held
+        c.take(k,i,act,true)
+        return
+    }
+    let let_go = !act.grab.held && !act.select.held
+    if let_go || act.pinch.distance(c.lid_from) > 0.05 {
+        c.lid = -1
+        if t.hand >= 0 { c.tell(D_LID,t.id,0,i) }
+    }
+}
+
+/// The counter console without a controller: pinch and pull with the left hand to steer, pinch with the right to act.
+fn Clerk.gamepad(mut c: Clerk, i: u64, act: bxr.interact.Actor) {
+    if i == 1 { c.fire = act.select.held; return }
+    if !act.select.held { return }
+    if act.select.down { c.drag = act.pinch }
+    let off = act.pinch.sub(c.drag)
+    c.stick = math.Vec2.new(std.f32.clamp(off.x*13.0,-1.0,1.0),std.f32.clamp((off.y-off.z)*13.0,-1.0,1.0))
+}
+
+/// A hand on the ball of an arcade stick, or a finger on its buttons.
+fn Clerk.joystick(mut c: Clerk, i: u64, act: bxr.interact.Actor) -> bool {
+    for j in 0..2u64 {
+        let deck = cab_deck(j)
+        let ball = deck.point(v(-0.23,0.197,0.018))
+        if c.joy == i.to_i32() || (c.joy < 0 && act.pinch.distance(ball) < 0.13) {
+            if act.pinch.distance(ball) > 0.4 { continue }
+            if !(act.grab.held || act.select.held) { c.joy = -1; return false }
+            c.joy = i.to_i32()
+            let off = deck.rot.conjugate().mul_vec3(act.pinch.sub(ball))
+            c.stick = math.Vec2.new(std.f32.clamp(off.x*17.0,-1.0,1.0),std.f32.clamp(-off.z*17.0,-1.0,1.0))
+            return true
+        }
+        let near = deck.rot.conjugate().mul_vec3(act.tip.sub(deck.pos))
+        if near.x > 0.0 && near.x < 0.36 && near.z.abs() < 0.13 && near.y < 0.088 && near.y > -0.1 { c.fire = true; return true }
+    }
+    if c.joy == i.to_i32() { c.joy = -1 }
+    false
+}
+
+fn halo_on(mut w: bxr.World, e: bxr.Entity, p: bxr.input.Pose, x: f32, y: f32, color: u32, strength: f32) {
+    place(mut w,e,p)
+    w.set_scale(e,v(x,y,1.0))
+    w.set_color(e,ink(color,strength))
+    w.set_shown(e,true)
+}
+
+fn Clerk.draw(mut c: Clerk, mut w: bxr.World, s: Store, mut p: Props, r: Room, f: bxr.input.Frame, ctl: [f32]) {
+    let a = s.a
+    let dt = std.f32.min(f.dt,0.05)
+    let level = r.level
+    let head = f.head.pos
+    let chosen = c.find(a.selected)
+    for i in 0..THINGS {
+        let t = c.things[i]
+        // Until it is torn off, the receipt is the paper in the printer.
+        let on = t.id >= 0 && i != I_TAPE.to_u64() && i.to_i32() != chosen && a.realm == 0 && !(i == I_SLIP.to_u64() && t.pinned)
+        w.set_shown(c.bodies[i],on)
+        if !on { continue }
+        place(mut w,c.bodies[i],t.pose)
+        if i < CASES { w.set_param(c.faces[i],(t.id%384).to_f32()) }
+    }
+    let tape = c.things[I_TAPE.to_u64()]
+    if chosen >= 0 && a.realm == 0 {
+        let packed = c.packed(s)
+        // Inside the case it moves with the case. Everywhere else it has a pose of its own.
+        if a.hand <= H_OPEN && c.wait <= 0.0 && tape.hand < 0 { c.things[I_TAPE.to_u64()].pose = packed; tape.pose = packed }
+        p.follow(mut w,s,c.things[chosen.to_u64()].pose,tape.pose,dt)
+    } else { p.hide(mut w) }
+    c.desk.animate(mut w,level,a.phase < P_CLOSED,dt)
+    for i in 0..r.sticks.len() {
+        let mine = ctl[2] > 4.5 && ctl[19].to_i32() == i.to_i32()
+        let tilt = cab_deck(i).compose(at(0.0,0.0,0.0,0.0,if mine { -c.stick.y*0.3 } else { 0.0 },if mine { -c.stick.x*0.3 } else { 0.0 }))
+        w.set_rot(r.sticks[i],tilt.rot)
+    }
+    // Words. The customer speaks beside their own head, and short notes sit just above the working hand.
+    let talk = ctl[16] > 0.5 && a.realm == 0
+    w.set_shown(c.desk.bubble,talk)
+    if talk { place(mut w,c.desk.bubble,facing(v(0.54,1.85,-1.42),head)) }
+    let note = ctl[15] > 0.5
+    w.set_shown(c.desk.caption,note)
+    if note {
+        let hand = c.lead
+        let b = c.reach[hand]
+        let hold = c.grip[hand]
+        let where = if hold >= 0 { c.things[hold.to_u64()].pose.pos.add(v(0.0,0.2,0.0)) }
+            else if b.kind != Z_NOTHING && b.near { b.at.add(v(0.0,0.5*b.size.y+0.05,0.0)) }
+            else if b.kind != Z_NOTHING { b.at.lerp(head,0.12).add(v(0.0,0.09,0.0)) }
+            else { w.pos(c.desk.caption) }
+        // Never out of view because the hand was, and never closer than is comfortable to read.
+        let to = where.sub(head)
+        let away = std.f32.max(to.length(),0.001)
+        if away < 0.42 { where = head.add(to.scale(0.42/away)) }
+        if away > 5.0 || f.head.forward().dot(to) < 0.35*away { where = f.head.compose(at(0.0,-0.2,-0.72)).pos }
+        let now = w.pos(c.desk.caption)
+        let next = if now.distance(where) > 0.8 { where } else { now.lerp(where,std.f32.clamp(dt*13.0,0.0,1.0)) }
+        place(mut w,c.desk.caption,facing(next,head))
+        let size = 0.36*std.f32.clamp(next.distance(head)/0.62,0.8,3.2)
+        w.set_scale(c.desk.caption,v(size,size*0.25,1.0))
+    }
+    c.glow(mut w,s,r,f,ctl)
+}
+
+/// Quiet light on what a hand would take, and on where a held thing belongs.
+fn Clerk.glow(mut c: Clerk, mut w: bxr.World, s: Store, r: Room, f: bxr.input.Frame, ctl: [f32]) {
+    let used = 0u64
+    let a = s.a
+    let pulse = 0.42+0.16*std.f32.sin(f.time*4.4)
+    let head = f.head.pos
+    if a.realm == 0 {
+        for i in 0..2u64 {
+            let b = c.reach[i]
+            if b.kind == Z_NOTHING || b.kind == Z_XR_KEY || b.kind == Z_BUTTON || b.kind == Z_RETURN || c.grip[i] >= 0 { continue }
+            if b.size.x > 0.8 || b.size.y > 1.2 { continue }
+            let p = facing(b.where.pos,head)
+            halo_on(mut w,c.desk.halos[used],local(p,0.0,0.0,-0.03),std.f32.max(b.size.x,b.size.z)*1.9,b.size.y*1.7+0.04,if b.near { GOLD } else { TEAL },if b.near { 0.62 } else { 0.4 })
+            used += 1
+        }
+        if ctl[21] > 0.5 {
+            for i in 0..2u64 {
+                if c.grip[i] < 0 || used >= HALOS { continue }
+                let k = c.grip[i].to_u64()
+                let goal = c.goal(k,s,r)
+                let .Some(p) = goal else { continue }
+                halo_on(mut w,c.desk.halos[used],facing(p,head),0.31,0.31,TEAL,pulse)
+                used += 1
+            }
+            for n in 0..r.zones.len() {
+                if used >= HALOS { break }
+                let z = r.zones[n]
+                if z.kind != Z_SHELF || n == r.dino_zone || z.where.pos.distance(head) > 4.6 { continue }
+                if !c.wanted(z.value,s,ctl) { continue }
+                halo_on(mut w,c.desk.halos[used],local(z.where,0.0,0.0,0.05),0.32,0.44,GOLD,pulse+0.2)
+                used += 1
+            }
+        }
+    }
+    for i in used..HALOS { w.set_shown(c.desk.halos[i],false) }
+}
+
+/// A shelf slot worth pointing out: the gap for a case in hand, or a title the customer could mean.
+fn Clerk.wanted(c: Clerk, id: i32, s: Store, ctl: [f32]) -> bool {
+    for i in 0..2u64 {
+        let k = c.grip[i]
+        if k < 0 || k >= CASES.to_i32() || c.things[k.to_u64()].id != id { continue }
+        let state = s.stock[id.to_u64()].status
+        if state == S_MISPLACED || (state == S_BIN && s.a.selected == id && s.a.checked != 0) { return true }
+    }
+    if ctl[20] < 0.5 || s.a.phase != P_REQUEST { return false }
+    for j in 0..3u64 { if ctl[7+j].to_i32() == id && c.find(id) < 0 { return true } }
+    false
+}
+
+fn Clerk.goal(c: Clerk, k: u64, s: Store, r: Room) -> Option<math.Vec3> {
+    let a = s.a
+    let level = r.level
+    if k < CASES {
+        if c.things[k].role == ROLE_SOLD { return .Some(v(-0.085,1.13,-0.86)) }
+        if a.phase == P_REQUEST && c.things[k].id == a.selected && a.hand == H_CLOSED && s.shelved(a.selected) && a.guest >= 0 { return .Some(scan_point(level)) }
+        return .None
+    }
+    if k == I_CARD.to_u64() { return .Some(if a.guest == 0 && a.verified != 0 && s.rated() { v(-0.085,1.1,-0.86) } else { scan_point(level) }) }
+    if k == I_CASH.to_u64() { return .Some(drawer_point(level)) }
+    if k >= I_SNACK.to_u64() { return .Some(v(0.0,1.02+level,-0.6)) }
+    if k != I_TAPE.to_u64() || a.hand != H_OUTSIDE || !s.valid(a.selected) { return .None }
+    let t = s.stock[a.selected.to_u64()]
+    if a.wrong_case != 0 { return .Some(scan_point(level)) }
+    if a.checked == 0 { return .None }
+    if t.damage > 0 { return .Some(kit_pose().point(v(0.0,0.12+level,0.05))) }
+    if t.format == F_VHS && t.position > 0 { return .Some(rewind_pose().point(v(0.0,0.11+level,-0.02))) }
+    let box = c.find(a.selected)
+    if box < 0 { return .None }
+    .Some(c.things[box.to_u64()].pose.pos)
+}
+
+/// Everything the page needs to know, one report a frame so each is answered before the next.
+fn Clerk.publish(mut c: Clerk, mut signal: [f32], s: Store) {
+    let i = c.lead
+    let b = c.reach[i]
+    signal[0] = b.kind.to_f32()
+    signal[1] = (if b.kind == Z_CASE || b.kind == Z_BOX { c.things[b.arg.to_u64()].id } else { b.arg }).to_f32()
+    signal[2] = 0.0
+    signal[5] = b.score
+    signal[6] = i.to_f32()
+    let k = c.grip[i]
+    if k < 0 { k = c.grip[1-i] }
+    signal[7] = (k+1).to_f32()
+    signal[16] = (if k >= 0 && k < CASES.to_i32() { c.things[k.to_u64()].id } else { -1 }).to_f32()
+    signal[17] = if c.till { 1.0 } else { 0.0 }
+    if b.kind == Z_XR_KEY {
+        let p = pc_screen()
+        let on = p.rot.conjugate().mul_vec3(b.at.sub(p.pos))
+        signal[3] = std.f32.clamp(0.5+on.x/PC_W,0.0,0.999)
+        signal[4] = std.f32.clamp(0.5-on.y/PC_H,0.0,0.999)
+    }
+    // On a cabinet the thumbsticks are for walking away. The console on the counter is played with them.
+    if c.joy >= 0 || c.console { signal[9] = c.stick.x; signal[10] = c.stick.y }
+    if c.fire { signal[11] = 1.0 }
+    signal[18] = 0.0
+    if c.reports.len() > 0 {
+        let d = c.reports[0]
+        signal[18] = d.deed.to_f32()
+        signal[19] = d.x.to_f32()
+        signal[22] = d.y.to_f32()
+        signal[23] = d.hand.to_f32()
+        let rest = Vec<Report>.new()
+        for j in 1..c.reports.len() { rest.push(c.reports[j]) }
+        c.reports = rest
+    }
+    let _ = s
+}
+
+/// Where everything is, for the test hands and the inspector: id, position, hand, and whether it is held in place.
+/// Four more rows follow with both pinches and both fingertips.
+@export("store_things")
+pub fn store_things(h: u64, mut data: [f32]) -> i32 {
+    if data.len() < (THINGS+4)*6 { return 0 }
+    let (lease,s) = open(h)
+    for i in 0..THINGS+4 {
+        let t = if i < THINGS { s.game.clerk.things[i] } else { Thing {} }
+        let p = if i < THINGS { t.pose.pos } else { s.game.clerk.fingers[i-THINGS] }
+        let n = i*6
+        data[n] = t.id.to_f32()
+        data[n+1] = p.x
+        data[n+2] = p.y
+        data[n+3] = p.z
+        data[n+4] = t.hand.to_f32()
+        data[n+5] = if t.pinned { 1.0 } else { 0.0 }
+    }
+    close(move lease,move s)
+    THINGS.to_i32()
+}
+
+/// The middle of a button, a shelf gap or anything else that can be pointed at. 0 when the shop has no such thing.
+@export("store_spot")
+pub fn store_spot(h: u64, kind: i32, value: i32, mut data: [f32]) -> i32 {
+    if data.len() < 3 { return 0 }
+    let (lease,s) = open(h)
+    let found = 0i32
+    let level = s.game.room.level
+    let own = s.game.clerk.desk.zones.len()
+    for i in 0..own+s.game.room.zones.len() {
+        let z = if i < own { s.game.clerk.desk.zones[i] } else { s.game.room.zones[i-own] }
+        if z.kind != kind || z.value != value { continue }
+        data[0] = z.where.pos.x
+        data[1] = z.where.pos.y+(if z.desk { level } else { 0.0 })
+        data[2] = z.where.pos.z
+        found = 1
+        break
+    }
+    close(move lease,move s)
+    found
+}

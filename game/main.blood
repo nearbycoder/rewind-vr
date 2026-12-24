@@ -12,6 +12,7 @@ struct Game {
     cast: Cast
     props: Props
     tools: Vec<Tools>
+    clerk: Clerk
     pad: bxr.Entity
     tablet: bool = false
     palm: bxr.input.Pose = bxr.input.Pose.IDENTITY
@@ -36,12 +37,27 @@ fn setup(mut w: bxr.World) -> Game {
     room.islands(mut w,mut loco)
     room.concessions(mut w,mut loco)
     room.desk(mut w,mut loco)
+    room.office(mut w,mut loco)
     let props = Props.new(mut w,kit)
     let tools = Vec<Tools>.new()
-    for _ in 0..2u64 { tools.push(Tools.new(mut w,kit,look)) }
+    for i in 0..2u64 { tools.push(Tools.new(mut w,kit,look,i==1)) }
     let pad = kit.image(mut w,kit.panel,bxr.input.Pose.IDENTITY,PAD_W,PAD_H)
     let cast = Cast.new(mut w)
-    Game { cast, props, tools, pad, tracker: bxr.input.Tracker.new(), store: Store.blank(), room, loco }
+    let clerk = Clerk.new(mut w,kit)
+    Game { cast, clerk, props, tools, pad, tracker: bxr.input.Tracker.new(), store: Store.blank(), room, loco }
+}
+
+/// Where to stand to work with your own hands. The flat camera steps back to show more of the counter.
+fn close_up(n: i32) -> bxr.input.Pose {
+    let p = station(n)
+    if n == 0 || n == 5 || n == 8 { p.pos.z = 0.09 }
+    if n == 5 { p.pos.x = -1.72 }
+    if n == 3 { p.pos.x = 4.42; p.pos.z = 0.87 }
+    if n == 10 { p.pos.z = 1.96 }
+    if n == 4 { p.pos.x = 4.0 }
+    if n == 6 { p.pos.x = -4.86 }
+    if n == 1 || n == 2 { p.pos.z = -3.72 }
+    p
 }
 
 fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
@@ -50,9 +66,10 @@ fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
     if g.controls[10] == 0.0 { g.store.tick(f.dt) }
     if g.last != g.store.note { g.since = 0.0; g.last = g.store.note }
     g.since += f.dt
-    g.loco.settings = bxr.interact.Settings.from_numbers(if f.mode == bxr.abi.MODE_FLAT || g.controls[5]>0.5 { 0.0 } else { 2.0 },g.controls[6],1.5,1.0,0.0)
+    g.loco.settings = bxr.interact.Settings.from_numbers(if f.mode == bxr.abi.MODE_FLAT || g.controls[5]>0.5 { 0.0 } else { 2.0 },g.controls[6],1.6,1.0,0.0)
     if g.controls[3] > 0.0 {
-        let goal = station(g.controls[3].to_i32()-1)
+        let stop = g.controls[3].to_i32()-1
+        let goal = if f.mode == bxr.abi.MODE_FLAT { station(stop) } else { close_up(stop) }
         w.rig.stand(f.head,goal.pos,bxr.input.heading(goal))
         g.controls[3] = 0.0
     }
@@ -60,7 +77,11 @@ fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
         w.rig.turn_about(f.head.pos,g.controls[4]*0.52359878)
         g.controls[4] = 0.0
     }
-    if g.controls[10] == 0.0 && g.controls[2] < 0.5 && g.store.a.realm==0 { let _ = g.loco.step(mut w,g.tracker,f) }
+    let flat = f.mode == bxr.abi.MODE_FLAT
+    // In a headset only the clipboard, a hand on an arcade stick and a console game keep the player where they are.
+    let still = if flat { g.controls[2] > 0.5 } else { (g.controls[2] > 0.5 && g.controls[2] < 1.5) || (g.controls[2] > 4.5 && (g.controls[19] < 0.0 || g.clerk.joy >= 0)) }
+    g.loco.mute = [g.clerk.grip[0] >= 0, g.clerk.grip[1] >= 0]
+    if g.controls[10] == 0.0 && !still && g.store.a.realm==0 { let _ = g.loco.step(mut w,g.tracker,f) }
     g.room.haunt(mut w,g.store.a,f)
     g.room.animate(mut w,g.store,f,g.controls,g.since)
     let account = g.store.a
@@ -71,8 +92,20 @@ fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
     g.cast.pose(mut w,customer,feet,f.head.pos,f.time,g.controls[14]>0.5 || account.guest_time<28,mood)
     w.env.sky_top = v(0.81,0.75,1.10)
     g.after.step(mut w,g.room.kit,account.realm,f)
+    if flat {
+        g.clerk.sleep(mut w,mut g.room)
+        g.point(mut w,f)
+        g.props.animate(mut w,g.store,f,g.controls,g.held,g.palm,g.hover)
+        return
+    }
+    let board = g.controls[2] > 0.5 && g.controls[2] < 1.5
     g.point(mut w,f)
-    g.props.animate(mut w,g.store,f,g.controls,g.held,g.palm,g.hover)
+    g.clerk.step(mut w,g.store,mut g.room,g.tracker,f,g.controls,g.loco.busy,board)
+    g.clerk.draw(mut w,g.store,mut g.props,g.room,f,g.controls)
+    if !board {
+        g.clerk.publish(mut g.signal,g.store)
+        g.gloves(mut w,f)
+    }
 }
 
 @export("store_controls")

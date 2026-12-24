@@ -58,6 +58,13 @@ struct Room {
     camera: bxr.Entity = NO_ENTITY
     face: bxr.Entity = NO_ENTITY
     screen: bxr.Entity = NO_ENTITY
+    monitor: bxr.Entity = NO_ENTITY
+    card: bxr.Entity = NO_ENTITY
+    sticks: Vec<bxr.Entity> = []
+    /// Copies the clerk has in hand or on the counter, so they leave a gap on the shelf.
+    taken: Vec<i32> = []
+    till_open: bool = false
+    torn: bool = false
     overlay: bxr.Entity = NO_ENTITY
     last_rev: u32 = 0
     plan_year: i32 = 0
