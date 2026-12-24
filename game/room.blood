@@ -22,6 +22,7 @@ struct Jacket {
     rack: i32
     index: u64
     id: i32
+    omen: i32 = -1
 }
 
 struct Room {
@@ -66,6 +67,13 @@ struct Room {
     last_power: i32 = -1
     last_target: i32 = -1
     last_loan: i32 = -1
+    dinosaur: bxr.Entity = NO_ENTITY
+    kickstand: bxr.Entity = NO_ENTITY
+    dino_zone: u64 = 0
+    stage: i32 = 0
+    omens: i32 = 0
+    omen_seed: i32 = 17
+    next_omen: f32 = 0.0
 }
 
 fn Room.zone(mut room: Room, kind: i32, p: bxr.input.Pose, size: math.Vec3, value: i32 = 0, desk: bool = false) {

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {session} from './session.mjs'
-import {Phase as P,Hand as H,Spot as Z,Status as S} from '../../content/contract.js'
+import {Phase as P,Hand as H,Spot as Z,Status as S,Action as A} from '../../content/contract.js'
 
 test('a customer request, two scans, popcorn, reload, repair, rewind and file',async t=>{
   const {page,click,visit,ready,state}=await session(t)
@@ -125,4 +125,38 @@ test('guided store tour reaches every stop without writing a game save',async t=
   }
   assert.equal(seen.size,9)
   assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.includes(':save:'))),false)
+})
+
+test('the haunting moves only behind your back and never follows you into a normal shift',async t=>{
+  const {page,visit,frames}=await session(t)
+  await visit('mode=nightmare')
+  const signs=()=>page.evaluate(()=>[shift.host.signal[20],shift.host.signal[21]])
+  // Play five seconds of the current tape, rewind it, and step inside.
+  const watch=()=>page.evaluate(({A,H})=>{
+    const {s}=shift
+    shift.act(A.FIND,s.a.spooky)
+    for(const op of [A.OPEN_CASE,A.REMOVE,A.LOAD,A.PLAY])shift.act(op,H.PLAYER)
+    for(let i=0;i<12;i++)s.step(.5)
+    shift.act(A.REWIND)
+    for(let i=0;i<8;i++)s.step(.5)
+    shift.act(A.WORLD)
+  },{A,H})
+  assert.deepEqual(await signs(),[0,0])
+  for(let tape=1;tape<=3;tape++){
+    await watch()
+    await frames(4)
+    assert.equal(await page.evaluate(()=>shift.s.a.realm),tape)
+    assert.equal((await signs())[1],tape-1)
+    await page.evaluate(A=>shift.act(A.WORLD,shift.s.a.clue),A)
+    await frames(4)
+    assert.equal((await signs())[1],tape,'the standee moved while the player was inside the tape')
+  }
+  // Facing the shelves, nothing in front of the player may change. Leave by the door and look back.
+  await page.waitForTimeout(700)
+  assert.ok((await signs())[0]>0)
+  await page.evaluate(()=>shift.travel(7))
+  await page.waitForFunction(n=>shift.host.signal[20]>n,(await signs())[0])
+  await page.evaluate(()=>shift.switch({...shift.s.campaign,id:'career',mode:0,cash:9200,copies:18},false))
+  await frames(4)
+  assert.deepEqual(await signs(),[0,0])
 })

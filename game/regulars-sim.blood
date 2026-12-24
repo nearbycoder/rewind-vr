@@ -42,7 +42,9 @@ fn Store.loan_back(mut s: Store, id: i32, guest: i32) {
     let i = id.to_u64()
     let t = s.stock[i]
     s.stock[i].status = S_BIN
-    let late_days = if guest == 9 { 782 } else { high(0, s.a.day - t.due) + s.a.roll(3) }
+    // Walter's first return is from the previous owner's era. After that he pays like anyone else.
+    let ancient = guest == 9 && (s.members[9].visits == 0 || (s.a.incident == EV_COINS && s.a.resolved == 0))
+    let late_days = if ancient { 782 } else { high(0, s.a.day - t.due) + s.a.roll(3) }
     let fee = low(4995, late_days * s.a.late)
     s.stock[i].fee = fee
     s.a.due = fee
@@ -87,7 +89,10 @@ fn Store.next_guest(mut s: Store) {
     s.a.snacks = s.a.roll(3)
     if s.a.has(U_BOUTIQUE) && s.a.roll(3) == 0 { s.a.snacks = 3 + s.a.roll(2) }
     s.a.customer_style = if mode == M_CHALLENGE { low(3, s.a.tonight / 3) } else { low(3, s.a.day / 4 + s.a.roll(2)) }
-    if mode != M_CHALLENGE && mode != M_RUSH && !(mode==M_CAREER && first) {
+    // Every other visit starts with a return. The rest are walk-ins, so borrowing a tape
+    // never reserves the whole queue for the same few people. Incidents can cut the line.
+    let waiting = (s.a.incident == EV_COINS || s.a.incident == EV_SWITCH) && s.a.resolved == 0
+    if mode != M_CHALLENGE && mode != M_RUSH && !(mode==M_CAREER && first) && (s.a.tonight % 2 == 1 || waiting) {
         // Only one return per visit. Overdue customers have priority.
         for i in 0..s.stock.len() {
             let t = s.stock[i]

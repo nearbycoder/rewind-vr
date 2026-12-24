@@ -1,0 +1,60 @@
+/// Analog Nightmare only. Nothing here moves while it is on screen: a jacket changes its cover and the
+/// cardboard dinosaur takes a step only when both the old and the new place are outside the player's view.
+namespace rewind
+
+/// Cosine of the angle off the gaze. About 73 degrees, wider than a headset's field of view.
+const GLIMPSE: f32 = 0.29
+
+fn unseen(head: bxr.input.Pose, p: math.Vec3) -> bool {
+    let way = p.sub(head.pos)
+    let far = way.length()
+    if far < 0.7 { return false }
+    head.forward().dot(way) < GLIMPSE*far
+}
+
+/// Four places for the standee. The last one is behind whoever is at the counter.
+fn lurk(stage: i32) -> bxr.input.Pose {
+    if stage <= 0 { return at(-0.98,2.08,-4.37,-0.14) }
+    if stage == 1 { return at(-1.17,1.98,-3.62,0.27) }
+    if stage == 2 { return at(-1.03,1.92,-2.78,0.33) }
+    at(0.41,1.86,-2.05,-0.17)
+}
+
+fn Room.stand_dinosaur(mut r: Room, mut w: bxr.World, stage: i32) {
+    let p = lurk(stage)
+    let pole = local(p,-0.1,-0.43,-0.2)
+    w.set_pos(r.dinosaur,p.pos)
+    w.set_rot(r.dinosaur,p.rot)
+    w.set_pos(r.kickstand,pole.pos)
+    w.set_rot(r.kickstand,pole.rot)
+    r.zones[r.dino_zone].where = local(p,0.0,0.1,0.0)
+    r.stage = stage
+}
+
+fn Room.haunt(mut r: Room, mut w: bxr.World, a: Ledger, f: bxr.input.Frame) {
+    if a.mode != M_NIGHTMARE {
+        if r.omens == 0 && r.stage == 0 { return }
+        // Put the shop back exactly as it was before the next campaign draws a frame.
+        for i in 0..r.jackets.len() { r.jackets[i].omen = -1 }
+        r.omens = 0
+        r.stand_dinosaur(mut w,0)
+        r.last_rev = 0
+        return
+    }
+    let dread = low(3,a.spooky)
+    if r.stage != dread && unseen(f.head,lurk(r.stage).pos) && unseen(f.head,lurk(dread).pos) {
+        r.stand_dinosaur(mut w,dread)
+    }
+    if a.watched == 0 && dread == 0 { return }
+    if r.jackets.is_empty() || r.omens >= 9 + dread*34 || f.time < r.next_omen { return }
+    r.next_omen = f.time + 0.16
+    r.omen_seed = (r.omen_seed*73 + 41) % 7919
+    let i = r.omen_seed.to_u64() % r.jackets.len()
+    let j = r.jackets[i]
+    if j.omen >= 0 || !unseen(f.head,r.zones[j.zone].where.pos) { return }
+    // One in three trades places with another aisle. The rest become a tape nobody ordered.
+    let omen = if r.omen_seed%3 == 0 { (j.id*31+97)%384 } else { CURSED[(r.omen_seed%(1+low(2,dread))).to_u64()] }
+    r.jackets[i].omen = omen
+    r.omens += 1
+    w.set_param(j.face,omen.to_f32())
+}

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { game, visit, finish } from './play.mjs'
 import { campaigns, configuration } from '../content/campaigns.js'
-import { Action as A, End, Phase as P, Note as N, Hand as H, Status as S, Upgrade as U } from '../content/contract.js'
+import { Action as A, End, Phase as P, Note as N, Hand as H, Status as S, Upgrade as U, Incident as E } from '../content/contract.js'
 
 test('all rule sets initialize and round-trip via the real wasm ABI',()=>{
   const s=game()
@@ -91,4 +91,70 @@ test('the three tapes require playback, rewinding and a clue. Retail stays clean
   s.start(campaigns[0])
   assert.equal(s.act(A.FIND,0),N.CANT_NOW)
   assert.equal(s.a.spooky,0)
+})
+// A manager who serves everyone, buys one release a year and adds departments in a sensible order.
+function manage(id,seed,year,order){
+  const s=game(id,seed,year),{a}=s
+  while(a.phase!==P.FINISHED){
+    if(a.phase===P.CLOSED)s.act(A.BEGIN)
+    if(order){
+      for(const u of order){
+        // From 2004 on, save for the boutique first.
+        if(a.year>=2004 && !s.has(U.BOUTIQUE) && u!==U.BOUTIQUE)continue
+        if(a.cash>5000 && s.act(A.INVEST,u)===N.UPGRADED)break
+      }
+      const fresh=s.catalog.filter(m=>m.year<=a.year && s.stock[m.id].status===S.ABSENT).sort((x,y)=>y.year-x.year||y.popularity-x.popularity)[0]
+      if(fresh && a.cash>3000 && s.act(A.QUOTE,fresh.id,s.titles[fresh.id].kind)===N.QUOTED){
+        s.act(A.HAGGLE,a.deal)
+        s.act(A.BUY,fresh.id,s.titles[fresh.id].kind)
+      }
+    }
+    for(let i=0;i<a.quota;i++){
+      if(a.phase===P.RECEIPT)s.act(A.NEXT)
+      visit(s)
+    }
+    s.act(A.END)
+  }
+  return s
+}
+test('investment beats standing still, and neglect fails, in every long campaign',()=>{
+  const order=[U.BOUTIQUE,U.MAIL,U.GAMES,U.NEON,U.LOYALTY,U.STAFF]
+  for(const [id,year] of [['career',1988],['career',1998],['last']])for(const seed of [1,44,1234]){
+    const still=manage(id,seed,year),managed=manage(id,seed,year,order)
+    const label=[id,year,seed].join(' ')
+    assert.equal(managed.a.ending,End.LANDMARK,label)
+    assert.ok(managed.a.cash>still.a.cash,label)
+    const s=game(id,seed,year)
+    while(s.a.phase!==P.FINISHED){
+      if(s.a.phase===P.CLOSED)s.act(A.BEGIN)
+      if(s.a.phase===P.RETURN)visit(s)
+      s.act(A.END)
+    }
+    assert.equal(s.a.ending,End.BANKRUPT,label)
+  }
+})
+test('a career meets all twelve regulars and Walter pays for the lost years once',()=>{
+  for(const seed of [1,7,44,99]){
+    const s=game('career',seed,1998),{a}=s,met=new Set()
+    let ancient=0
+    while(a.phase!==P.FINISHED){
+      if(a.phase===P.CLOSED)s.act(A.BEGIN)
+      for(let i=0;i<a.quota;i++){
+        if(a.phase===P.RECEIPT)s.act(A.NEXT)
+        const coins=a.incident===E.COINS && !a.resolved
+        if(a.due>4000 && !coins)ancient++
+        visit(s)
+        met.add(a.last_guest)
+      }
+      s.act(A.END)
+    }
+    assert.equal(met.size,12,'seed '+seed)
+    assert.ok(ancient<=1,'seed '+seed)
+  }
+})
+test('Midnight Shift stays in 1998 for all four nights',()=>{
+  const s=game('midnight',5)
+  finish(s,{invest:false})
+  assert.equal(s.a.day,4)
+  assert.equal(s.a.year,1998)
 })

@@ -243,6 +243,8 @@ fn Game.point(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
     g.signal[13] = f.head.pos.y
     g.signal[14] = f.head.pos.z
     g.signal[15] = bxr.input.heading(f.head)
+    g.signal[20] = g.room.omens.to_f32()
+    g.signal[21] = g.room.stage.to_f32()
     g.signal[16] = f.desktop.cursor.x
     g.signal[17] = f.desktop.cursor.y
 }

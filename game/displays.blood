@@ -40,9 +40,10 @@ fn Room.islands(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
         }
     }
     // Two layers of die-cut corrugated board with a kickstand behind the creature.
-    let dinosaur = at(-1.36,1.95,-4.37,-0.14)
-    let _ = k.box(mut w,local(dinosaur,-0.1,-0.43,-0.2),v(0.066,1.43,0.079),WALNUT)
-    let _ = k.image(mut w,k.decals,dinosaur,1.39,1.39,1)
+    let dinosaur = lurk(0)
+    r.kickstand = k.box(mut w,local(dinosaur,-0.1,-0.43,-0.2),v(0.066,1.43,0.079),WALNUT)
+    r.dinosaur = k.image(mut w,k.decals,dinosaur,1.39,1.39,1)
+    r.dino_zone = r.zones.len()
     r.zone(Z_SHELF,local(dinosaur,0.0,0.1,0.0),v(0.9,0.7,0.083),0)
     for side in [-1.0f32,1.0] {
         let strip = at(side*4.98,1.86,-9.45,-side*0.13)

@@ -61,6 +61,7 @@ fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
         g.controls[4] = 0.0
     }
     if g.controls[10] == 0.0 && g.controls[2] < 0.5 && g.store.a.realm==0 { let _ = g.loco.step(mut w,g.tracker,f) }
+    g.room.haunt(mut w,g.store.a,f)
     g.room.animate(mut w,g.store,f,g.controls,g.since)
     let account = g.store.a
     let customer = if account.phase >= P_CLOSED || account.realm != 0 || g.controls[18]>0.5 { -1i32 } else { account.guest }

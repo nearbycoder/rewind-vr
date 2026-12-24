@@ -76,10 +76,9 @@ fn Room.restock(mut r: Room, mut w: bxr.World, s: Store) {
         let state = s.stock[id.to_u64()].status
         let out = state == S_RENTED || state >= S_MISSING || id == a.selected
         let empty = state == S_BIN || state == S_MISPLACED
-        let curse = a.mode == M_NIGHTMARE && a.spooky > 0 && i%11==0
         w.set_shown(j.shell,!empty)
         w.set_shown(j.face,!empty)
-        w.set_param(j.face,if curse { 2.0 } else { (id%384).to_f32() })
+        w.set_param(j.face,if j.omen >= 0 { j.omen.to_f32() } else { (id%384).to_f32() })
         w.set_color(j.face,if out { ink(0x8486a3) } else if state == S_ABSENT { ink(0xdad8eb) } else { 0xffff_ffff })
         w.set_shown(j.sticker,!empty && (out || s.titles[id.to_u64()].rare>0 || id==promo || id==pick))
         w.set_param(j.sticker,if out { 3.0 } else { 5.0 })

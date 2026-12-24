@@ -95,7 +95,7 @@ export function advance(g) {
 }
 export function available(g) {
   const {s}=g,{a}=s
-  if(a.phase===P.CLOSED)return [main(g,'Start next Friday',A.BEGIN),nav(g,'Report','report')]
+  if(a.phase===P.CLOSED)return [main(g,a.mode===M.MIDNIGHT?'Start next shift':'Start next Friday',A.BEGIN),nav(g,'Report','report')]
   if(a.phase===P.FINISHED)return [nav(g,'See results','report','',null,'main'),nav(g,'Change mode','modes')]
   if(a.mode===M.NIGHTMARE)return mystery(g)
   if(a.mode===M.ARCADE)return [nav(g,'Pick a game','games','Free play',null,'main'),nav(g,'High scores','scores')]

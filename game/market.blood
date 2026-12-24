@@ -172,10 +172,12 @@ fn Store.settle(mut s: Store) {
         if t.status == S_ABSENT || t.status >= S_MISPLACED { continue }
         let m = s.titles[i]
         stock += 1
-        let weight = if m.year + 2 >= a.year { 18i32 } else { 9i32 }
+        // A new release earns back its wholesale price over two Fridays, then joins the back catalog.
+        let weight = if m.year + 1 >= a.year { 48 + m.popularity } else { 9i32 }
         if t.format == F_GAME { weight += if a.has(U_GAMES) { 19 } else { 5 } }
-        if t.format == F_VHS && a.year >= 2000 { weight = high(2, weight - (a.year - 1999) * 2) }
         if t.format == F_DVD && a.year >= 1999 { weight += 25 }
+        if t.format == F_VHS && a.year >= 2000 { weight = weight * high(12, 100 - (a.year - 1999) * 12) / 100 }
+        if a.year >= 2008 { weight = weight * (100 - (a.year - 2007) * 11) / 100 }
         if a.has(U_BOUTIQUE) && (m.rare == 1 || m.year < 1990) { weight += 30 }
         if a.promo == i.to_i32() || a.staffpick == i.to_i32() { weight += m.popularity / 2 }
         pull += weight

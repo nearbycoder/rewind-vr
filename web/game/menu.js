@@ -54,13 +54,13 @@ function report(g){
     const net=a.earnings-a.expenses
     body=(done?description+' ':'')+(net<0?'Loss ':'Net ')+cash(net)+' • '+cash(a.cash)+' in the till. '+a.rep+'/100 reputation.'
   }
-  if(closed)items.push(main(g,'Start next Friday',A.BEGIN,0,0,'Year '+Math.min(a.year+1,2012)+' • '+era(Math.min(2012,a.year+1))[0]))
+  if(closed)items.push(a.mode===M.MIDNIGHT?main(g,'Start next shift',A.BEGIN,0,0,'Night '+(a.day+1)+' of '+a.night_limit):main(g,'Start next Friday',A.BEGIN,0,0,'Year '+Math.min(a.year+1,2012)+' • '+era(Math.min(2012,a.year+1))[0]))
   if(done)items.push(button('Play again',()=>g.show('restart',s.campaign),'Start a fresh save','main'),nav(g,'Choose mode','modes'))
   if(!done&&!closed)items.push(nav(g,'Resume shift','guide'),nav(g,'Close shift','closing'))
   if(!short && a.mode!==M.NIGHTMARE)items.push(nav(g,'Financial report','finance','Income '+cash(a.earnings)+' • Cost '+cash(a.expenses)))
   items.push(nav(g,'Shift stats','stats',a.served+' served • '+a.missed+' missed'))
   if(done)items.push(button('Return to website',()=>g.leave()))
-  return page(done?title:closed?'Friday close':'Shift in progress',body,items,s.campaign.name.toUpperCase()+' • '+a.year)
+  return page(done?title:closed?(a.mode===M.MIDNIGHT?'Night '+a.day+' done':'Friday close'):'Shift in progress',body,items,s.campaign.name.toUpperCase()+' • '+a.year)
 }
 
 function machines(g,id) {

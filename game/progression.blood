@@ -92,6 +92,27 @@ fn Store.start(mut s: Store, cfg: [i32], data: [i32]) -> bool {
     true
 }
 
+/// Half of the visits can bring a tape back. Other loans due tonight came through the slot
+/// before opening and are already filed. One loan per person keeps the counter varied.
+fn Store.overnight(mut s: Store) {
+    let seats = high(1, s.a.quota / 2)
+    let seen = 0i32
+    for i in 0..s.stock.len() {
+        let t = s.stock[i]
+        if t.status != S_RENTED || t.due > s.a.day || t.borrower < 0 { continue }
+        let who = 1i32 << t.borrower
+        if seats > 0 && (seen & who) == 0 {
+            seen = seen | who
+            seats -= 1
+            continue
+        }
+        s.stock[i].status = S_SHELF
+        s.stock[i].shelf = s.titles[i].rank
+        s.stock[i].borrower = -1
+        s.stock[i].position = 0
+    }
+}
+
 fn Store.open_shift(mut s: Store) {
     s.a.tonight = 0
     s.a.earnings = 0
@@ -119,6 +140,7 @@ fn Store.open_shift(mut s: Store) {
             }
         }
     }
+    s.overnight()
     s.draw_event()
     s.next_guest()
 }
@@ -170,7 +192,8 @@ fn Store.advance(mut s: Store, op: i32) -> i32 {
     if op == A_END { return s.close_shift() }
     if op == A_BEGIN && s.a.phase == P_CLOSED {
         s.a.day += 1
-        s.a.year = low(2012, s.a.year + 1)
+        // Midnight Shift covers one stormy week. Everywhere else a Friday stands for a year.
+        if s.a.mode != M_MIDNIGHT { s.a.year = low(2012, s.a.year + 1) }
         s.open_shift()
         return N_BEGUN
     }
