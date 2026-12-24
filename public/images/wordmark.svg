@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 597 306" role="img" aria-label="Be Kind, Rewind">
+ <defs>
+  <linearGradient id="cream" x2="0" y2="1"><stop stop-color="#fff9e9"/><stop offset=".72" stop-color="#fff0ce"/><stop offset="1" stop-color="#ffe7b6"/></linearGradient>
+  <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#ffdf49"/><stop offset=".6" stop-color="#ffca24"/><stop offset="1" stop-color="#ffb625"/></linearGradient>
+  <path id="b" fill-rule="evenodd" d="M0 0h55Q81 0 81 22v11q0 12-13 16 15 4 15 18v10q0 23-26 23H0Zm30 22v17h15q6 0 6-5v-7q0-5-6-5Zm0 38v18h16q6 0 6-5v-8q0-5-6-5Z"/>
+  <path id="e" d="M0 0h73v23H31v15h37v23H31v16h43v23H0Z"/>
+  <path id="k" d="M0 0h31v38L56 0h34L58 46l32 54H54L31 59v41H0Z"/>
+  <path id="i" d="M0 0h32v100H0Z"/>
+  <path id="n" d="M0 0h33l24 49V0h29v100H54L29 49v51H0Z"/>
+  <path id="d" fill-rule="evenodd" d="M0 0h53q32 0 32 30v40q0 30-32 30H0Zm31 23v54h14q9 0 9-10V33q0-10-9-10Z"/>
+  <path id="r" fill-rule="evenodd" d="M0 0h57q27 0 27 25v14q0 16-17 21l22 40H54L37 65h-6v35H0Zm31 23v21h14q8 0 8-7v-7q0-7-8-7Z"/>
+  <path id="w" d="M0 0h31l7 54L48 0h27l10 54 7-54h31l-20 100H70l-9-49-9 49H20Z"/>
+  <g id="first"><use href="#b"/><use href="#e" x="88"/><use href="#k" x="190"/><use href="#i" x="283"/><use href="#n" x="321"/><use href="#d" x="413"/><path d="M504 73h28v26l-16 17h-16l9-16h-5Z"/></g>
+  <g id="second" transform="translate(0 111) scale(1.027 1.085)"><use href="#r"/><use href="#e" x="92"/><use href="#w" x="170"/><use href="#i" x="296"/><use href="#n" x="334"/><use href="#d" x="426"/></g>
+  <g id="words"><use href="#first"/><use href="#second"/></g>
+ </defs>
+ <g transform="translate(57,38) rotate(-3.3) skewX(-11)" stroke-linejoin="round">
+  <g stroke="#091236" stroke-width="13" fill="#0d1844"><use href="#words" transform="translate(9 14)"/><use href="#words"/></g>
+  <g fill="#224dc9" stroke="#224dc9" stroke-width="4">
+    <use href="#words" transform="translate(8 12)"/><use href="#words" transform="translate(5 9)"/><use href="#words" transform="translate(3 6)"/>
+  </g>
+  <use href="#words" fill="#132258" transform="translate(1 3)" stroke="#132258" stroke-width="4"/>
+  <use href="#first" fill="url(#cream)"/><use href="#second" fill="url(#gold)"/>
+  <g transform="translate(3 242)">
+   <path d="M0 0h519l-7 8H0Z" fill="#ff3564"/>
+   <path d="M0 11h509l-6 7H0Z" fill="#ff8d2c"/>
+   <path d="M0 21h499l-6 7H0Z" fill="#ffcf29"/>
+  </g>
+ </g>
+ <path d="M577 23q1 19 17 20-17 3-18 22-2-19-18-22 16-1 19-20Z" fill="#fff5cd"/>
+</svg>

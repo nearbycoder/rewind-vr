@@ -2,6 +2,8 @@
 
 # Be Kind, Rewind
 
+[Play now](https://nearbycoder.github.io/rewind-vr/play.html) · [Browse the catalog](https://nearbycoder.github.io/rewind-vr/) · [Tour the store](https://nearbycoder.github.io/rewind-vr/play.html?tour=1)
+
 **Run the last good video store in town.** An open-source retail game built with [Blood](https://blood-lang.org) and [Blood XR](https://github.com/nearbycoder/blood-xr).
 
 The rain is coming down sideways. The return slot is jammed. Someone has just brought back a horror tape in a box marked *Aerobics for Seniors*. The shift is yours.
@@ -15,16 +17,20 @@ The rain is coming down sideways. The return slot is jammed. Someone has just br
 
 ## Development
 
-This repository is being built in stages. The game runs the same compiled Blood simulation in the browser and in the integration tests.
+The game runs the same compiled Blood simulation in the browser and in the integration tests.
 
 Use Node 24, Blood 0.0.19, Clang and LLD with `wasm-ld`. The [Blood installer](https://github.com/anomalyco/blood/tree/HEAD/tools/install) supports Apple silicon macOS and 64-bit Linux.
 
 ```sh
+tools/install-blood.sh
+export PATH="$HOME/.blood/bin:$PATH"
 npm ci
 blood pkg fetch
-blood test game
-node tools/compile.mjs
-node --test tests/simulation.test.mjs
+npm run build
+npm run test:blood
+npm test
+npm run test:e2e
+npm start
 ```
 
 The shared contract lives in [content/contract.js](content/contract.js). Regenerate it with `node tools/schema.mjs`. Change the aisle plan in [content/layout.js](content/layout.js), then run `node tools/layout.mjs`.

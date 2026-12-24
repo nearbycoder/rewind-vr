@@ -130,7 +130,7 @@ async function floorSpace(session) {
   } catch {
     // `local` starts near the eyes, so put the floor a standing person's eye height below it.
     const local = await session.requestReferenceSpace('local');
-    return { space: local.getOffsetReferenceSpace(new XRRigidTransform({ y: -EYE_HEIGHT })), floorGuessed: true };
+    return { space: local.getOffsetReferenceSpace(new XRRigidTransform({ x: 0, y: -EYE_HEIGHT, z: 0 }) /* REWIND: explicit axes for IWER */), floorGuessed: true };
   }
 }
 

@@ -2,8 +2,9 @@
 /// Coordinates, proximity, intersection and the prop's transform stay inside the XR world.
 namespace rewind
 
-const PAD_W: f32 = 1.144
-const PAD_H: f32 = 0.858
+// Keep the full 4:3 panel between a seated clerk and the scanner.
+const PAD_W: f32 = 0.776
+const PAD_H: f32 = 0.582
 
 @derive(Copy)
 struct Probe {
@@ -157,9 +158,9 @@ fn Tools.paint(mut tool: Tools, mut w: bxr.World, f: bxr.input.Frame, i: u64, ac
 fn Game.point(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
     let flat = f.mode == bxr.abi.MODE_FLAT
     let pad = !flat && g.controls[2]>0.5
-    if pad && (!g.tablet || g.controls[12]>0.0 || f.head.pos.distance(w.pos(g.pad))>1.8) {
+    if pad && (!g.tablet || g.controls[12]>0.0 || f.head.pos.distance(w.pos(g.pad))>1.4 || f.head.pos.distance(w.pos(g.pad))<0.30) {
         let frame = bxr.input.Pose { pos: f.head.pos, rot: math.Quat.from_rotation_y(bxr.input.heading(f.head)) }
-        place(mut w,g.pad,frame.compose(at(0.0,-0.116,-1.026,0.0,-0.112)))
+        place(mut w,g.pad,frame.compose(at(0.0,-0.079,-0.696,0.0,-0.112)))
     }
     g.tablet = pad
     w.set_shown(g.pad,pad)

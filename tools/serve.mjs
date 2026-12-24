@@ -7,7 +7,7 @@ const types = {
   '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8',
   '.wasm':'application/wasm','.svg':'image/svg+xml','.json':'application/json','.png':'image/png',
   '.webp':'image/webp','.ico':'image/x-icon','.woff2':'font/woff2','.mp3':'audio/mpeg',
-  '.webmanifest':'application/manifest+json','.zip':'application/zip'
+  '.mp4':'video/mp4','.txt':'text/plain; charset=utf-8','.webmanifest':'application/manifest+json'
 }
 export function server(dir='dist') {
   const root = resolve(dir)
@@ -18,11 +18,31 @@ export function server(dir='dist') {
       if (!file.startsWith(root+sep)) throw Error()
       const info=statSync(file)
       if (!info.isFile()) throw Error()
-      res.writeHead(200,{'Content-Type':types[extname(file)]??'application/octet-stream',
-        'Content-Length':info.size,'Cache-Control':'no-cache','Permissions-Policy':'xr-spatial-tracking=(self)',
-        'X-Content-Type-Options':'nosniff'})
+      const size=info.size
+      const headers={'Content-Type':types[extname(file)]??'application/octet-stream',
+        'Content-Length':size,'Cache-Control':'no-cache','Permissions-Policy':'xr-spatial-tracking=(self)',
+        'X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes'}
+      let range
+      const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range??'')
+      if(match && (match[1]||match[2])){
+        const start=match[1]?Number(match[1]):Math.max(0,size-Number(match[2]))
+        const end=match[1]&&match[2]?Math.min(size-1,Number(match[2])):size-1
+        if(start>end||!Number.isSafeInteger(start)){
+          res.writeHead(416,{'Content-Range':'bytes */'+size})
+          res.end()
+          return
+        }
+        range={start,end}
+        headers['Content-Range']='bytes '+start+'-'+end+'/'+size
+        headers['Content-Length']=end-start+1
+      }
+      res.writeHead(range?206:200,headers)
       if (req.method==='HEAD') res.end()
-      else createReadStream(file).on('error',()=>res.destroy()).pipe(res)
+      else {
+        const stream=createReadStream(file,range)
+        res.on('close',()=>stream.destroy())
+        stream.on('error',()=>res.destroy()).pipe(res)
+      }
     } catch {
       res.writeHead(404,{'Content-Type':'text/plain'})
       res.end('Out on rental.')

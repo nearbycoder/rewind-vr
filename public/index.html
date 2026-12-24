@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080e2a">
+  <title>Be Kind, Rewind • The video rental store simulator</title>
+  <meta name="description" content="It’s Friday night in 1998. Run your own neighborhood video store in WebXR or a browser. Free and open source, with 384 original titles, eleven modes and four arcade games.">
+  <meta property="og:title" content="Be Kind, Rewind">
+  <meta property="og:description" content="Take the late shift at a video rental store in 1998. Play on Quest, Android XR, desktop or mobile.">
+  <meta property="og:image" content="https://nearbycoder.github.io/rewind-vr/images/storefront.png">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.svg">
+  <link rel="preload" href="images/storefront.png" as="image">
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="site.css">
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to the game</a>
+<header id="top">
+  <div class="wrap masthead">
+    <a class="brand" href="./" aria-label="Be Kind, Rewind home">
+      <img src="images/cassette.svg" width="57" height="40" alt=""><span>BE KIND, <b>REWIND</b></span>
+    </a>
+    <nav id="navigation" aria-label="Main navigation">
+      <button data-library>Catalog</button>
+      <a href="play.html?tour=1">Store tour</a>
+      <a href="#modes">Game modes</a>
+      <a href="#membership">Membership</a>
+    </nav>
+    <div class="tools">
+      <button id="ambience" title="Rain sounds" aria-label="Turn on rain sounds" aria-pressed="false" data-icon="mute"></button>
+      <a class="source" href="https://github.com/nearbycoder/rewind-vr" target="_blank" rel="noopener" aria-label="GitHub repository"><span data-icon="github"></span><b>GitHub</b><span class="external" data-icon="arrow"></span></a>
+      <button id="mobile-menu" data-icon="menu" aria-label="Menu" aria-controls="navigation" aria-expanded="false"></button>
+    </div>
+  </div>
+</header>
+<main id="main">
+  <section class="hero" aria-labelledby="game-title">
+    <div class="scene">
+      <img src="images/storefront.png" class="exterior" width="900" height="400" alt="A neon video shop glowing across a rainy parking lot at dusk" fetchpriority="high">
+      <canvas id="rain" aria-hidden="true"></canvas>
+      <div class="open-glow"></div>
+    </div>
+    <div class="wrap hero-inner">
+      <div class="pitch">
+        <div class="stamp"><i></i> FRIDAY NIGHT <span>/</span> 1998</div>
+        <h1 id="game-title"><img src="images/wordmark.svg" width="597" height="306" alt="Be Kind, Rewind"></h1>
+        <p>Run a ’90s video store. Match movies to regulars, rewind tapes, and keep the lights on.</p>
+        <div class="ctas">
+          <a id="play" class="key primary" href="play.html"><span data-icon="play"></span><span id="play-copy">Play now</span></a>
+          <button class="key secondary" id="watch"><span data-icon="tv"></span>Watch trailer</button>
+        </div>
+        <div class="devices"><span data-icon="headset"></span>WebXR<span>•</span>Desktop<span>•</span>Mobile</div>
+      </div>
+    </div>
+  </section>
+  <section id="picks" class="shelf">
+    <div class="wrap">
+      <header class="section-head">
+        <h2><span data-icon="rewind"></span>Staff picks</h2>
+        <button data-library class="more">View full catalog<span data-icon="arrow"></span></button>
+        <div class="arrows">
+          <button id="prev-pick" aria-label="Previous staff picks" data-icon="back"></button>
+          <button id="next-pick" aria-label="Next staff picks" data-icon="next"></button>
+        </div>
+      </header>
+      <div class="case-track" id="titles" aria-label="Staff favorites"></div>
+      <div class="shelf-edge"></div>
+      <noscript><p>Enable JavaScript to browse the 384 original titles and play.</p></noscript>
+    </div>
+  </section>
+  <section id="modes" class="station">
+    <div class="wrap tv-grid">
+      <div class="feature">
+        <span class="eyebrow"><b>CH 03</b> • Store orientation</span>
+        <h2>Take the late shift</h2>
+        <p>Start with the keys to a struggling neighborhood shop. Handle every return, settle every argument at the counter, and decide when to make room for DVD.</p>
+        <div class="mode-list" id="modes-list"></div>
+        <div class="mode-copy" role="status"><b id="mode-name"></b><p id="mode-info"></p></div>
+        <div class="mode-play"><a id="choose-mode" class="key primary" href="play.html"><span data-icon="play"></span><span id="start-mode">Play Career</span></a>
+          <button id="year" hidden>Start in 1988</button>
+        </div>
+      </div>
+      <div class="tube-wrap">
+        <div class="tube">
+          <div class="tube-face"><button id="tube-button" aria-label="Open the preview"><canvas id="tube" width="640" height="480"></canvas><i class="lines"></i></button><span class="screen-text">SP <span id="counter">00:00</span></span></div>
+          <div class="tube-strip"><span class="make">REWIND</span><i></i><div class="grille"></div>
+            <button id="channel-left" title="Previous preview" aria-label="Previous preview" data-icon="back"></button>
+            <button id="channel-play" title="Play or pause" aria-label="Pause preview" data-icon="pause"></button>
+            <button id="channel-right" title="Next preview" aria-label="Next preview" data-icon="next"></button>
+          </div>
+        </div>
+        <div class="vcr"><div class="slot"><span>VHS</span></div><div id="now"></div><i></i></div>
+        <a class="more" href="play.html?tour=1">Walk through the store<span data-icon="arrow"></span></a>
+      </div>
+    </div>
+  </section>
+  <section id="membership">
+    <div class="wrap member-grid">
+      <div class="plastic"><canvas id="card" width="1080" height="676" aria-label="Preview of your fictional membership card"></canvas></div>
+      <form id="member">
+        <span class="eyebrow"><span data-icon="card"></span> Membership desk</span>
+        <h2>Your card, please.</h2>
+        <p>Put your name on a little piece of 1998. Your fictional card stays on this device. No sign-up needed.</p>
+        <label for="member-name">Name on card</label>
+        <div class="name-field"><input id="member-name" maxlength="26" placeholder="Your name or alias" autocomplete="off" spellcheck="false">
+          <button type="button" id="color">Change color</button></div>
+        <button class="key primary" type="submit"><span data-icon="download"></span>Get my card</button>
+      </form>
+    </div>
+  </section>
+</main>
+<footer class="footer">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="images/cassette.svg" width="50" height="35" alt=""><span>BE KIND, <b>REWIND</b></span></a>
+    <p>Free to play. Built with <a href="https://github.com/nearbycoder/blood-xr">Blood XR</a>.<br>For Quest 3, Quest 3S and Android XR with a WebXR browser.</p>
+    <nav aria-label="Footer links"><a href="play.html">Play now</a><button data-library>Catalog</button><a href="https://github.com/nearbycoder/rewind-vr">Source code</a></nav>
+  </div>
+</footer>
+<dialog id="library" class="catalog" aria-labelledby="catalog-title">
+  <div class="dialog-top"><span class="mini"><i></i> BK/R • RENTAL DATABASE</span><button data-exit data-icon="close" aria-label="Close catalog"></button></div>
+  <div class="lib-inner">
+    <header><h2 id="catalog-title">Rental catalog</h2><span id="hits" role="status"></span></header>
+    <form id="search-form">
+      <label class="finder"><span data-icon="search"></span><input id="search" aria-label="Search titles, cast or plots" type="search" placeholder="Search titles, cast, plots…" autocomplete="off"></label>
+      <select id="kind" aria-label="Format"><option value="">All formats</option><option value="movie">Movies</option><option value="game">Video games</option></select>
+      <select id="genre" aria-label="Genre"><option value="">All genres</option></select>
+      <select id="sort" aria-label="Order"><option value="">Shelf order</option><option value="title">Title A–Z</option><option value="year">Newest first</option><option value="popularity">Most popular</option><option value="rare">Rare only</option></select>
+    </form>
+    <div id="collection"></div>
+    <div class="arrows paging"><button id="prev-page" aria-label="Previous page" data-icon="back"></button><span id="sheet-number"></span><button id="next-page" aria-label="Next page" data-icon="next"></button></div>
+  </div>
+</dialog>
+<dialog id="detail" class="details" aria-labelledby="film">
+  <div class="dialog-top"><span class="mini" id="stock-id"></span><button data-exit data-icon="close" aria-label="Close title"></button></div>
+  <div class="detail-body">
+    <button id="flip" title="Turn the case over" aria-label="Turn case over"><div class="box-cover"><img id="cover" alt=""><div class="back-cover"><b id="spine"></b><span id="reverse"></span><i></i></div></div><span class="flip-label">Flip case ↻</span></button>
+    <div class="file"><span id="sleeve" class="eyebrow"></span><h2 id="film"></h2><div id="facts"></div><p id="synopsis"></p>
+      <p class="cast" id="billing"></p><blockquote><span id="handwriting"></span><cite id="clerk"></cite></blockquote>
+      <button id="preview" class="key primary"><span data-icon="play"></span>Watch preview</button>
+    </div>
+  </div>
+  <div class="arrows detail-controls"><button id="previous-film" data-icon="back" aria-label="Previous title"></button><span>Browse cases</span><button id="next-film" data-icon="next" aria-label="Next title"></button></div>
+</dialog>
+<dialog id="cinema" class="cinema" aria-labelledby="reel-name">
+  <div id="player">
+  <div class="dialog-top"><div class="mini" id="reel-name"></div><button data-exit data-icon="close" aria-label="Close trailer"></button></div>
+  <div id="movie">
+    <canvas id="reel" width="800" height="600"></canvas>
+    <video playsinline id="promo" preload="none" poster="images/storefront.png"></video>
+    <i class="lines"></i>
+  </div>
+  <div class="playback">
+    <button id="restart" data-icon="rewind" aria-label="Rewind to start"></button><button id="toggle" data-icon="pause" aria-label="Pause"></button>
+    <input id="scrub" type="range" min="0" max="24" step="0.05" value="0" aria-label="Seek"><span id="time">00:00</span>
+    <button id="full" data-icon="expand" aria-label="Fullscreen"></button>
+  </div>
+  </div>
+</dialog>
+</body>
+</html>

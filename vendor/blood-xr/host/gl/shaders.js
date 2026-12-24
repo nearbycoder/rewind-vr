@@ -81,6 +81,9 @@ layout(location=8) in vec4 b_normal;
 #endif
 
 flat out mediump vec4 v_color;
+#if SHADE == LIT || (SHADE == UNLIT && defined(TEXTURED))
+out mediump vec3 v_lamps;
+#endif
 #ifdef NEEDS_VIEW
 out highp vec3 v_view;
 #endif
@@ -151,6 +154,21 @@ void main() {
 #endif
   gl_Position = VIEW.viewproj * vec4(world, 1.0);
   v_color = m_color * i_tint;
+#if SHADE == LIT || (SHADE == UNLIT && defined(TEXTURED))
+  // REWIND. The fluorescent banks repeat every 2.75 m. Calculate their pools,
+  // window light and arcade spill once per vertex instead of adding shadow passes.
+  vec2 tile = abs(fract((world.xz - vec2(-4.13,1.45)) / vec2(2.75,3.0) + 0.5) - 0.5);
+  float lamp = max(0.0,1.0 - dot(tile,tile)*2.82);
+  float height = smoothstep(-0.2,2.2,world.y);
+  float dusk = smoothstep(6.0,9.9,-world.z);
+  float aisle = smoothstep(2.9,5.85,abs(world.x));
+  float violet = max(0.0,1.0-length((world.xz-vec2(5.1,0.3))*vec2(0.31,0.24)));
+  float desk = max(0.0,1.0-dot(world.xz+vec2(0.1,0.69),world.xz+vec2(0.1,0.69))*.38);
+  v_lamps = mix(vec3(.48,.46,.64),vec3(.92,.86,1.01),height)
+          + lamp*vec3(.41,.29,.15) - aisle*vec3(.16,.12,.02)
+          + desk*vec3(.36,.25,.065) + violet*vec3(.39,.01,.80)
+          + dusk*vec3(.14,.15,.53);
+#endif
 #if SHADE == WET
   v_skin = a_pos * i_scale.xyz * m_params.y;
   v_clock = i_scale.w;
@@ -204,7 +222,7 @@ void main() {
   // Inset a little to keep filter taps on their side of the cell at oblique angles.
   v_uv = a_uv;
 #if defined(TEXTURED) && SHADE == UNLIT
-  if (m_params.w == 42.0) {
+  if (m_params.w == 42.0 || m_params.w == 44.0) {
     highp float cell = floor(i_scale.w + 0.5);
     highp vec2 grid = m_params.yz;
     highp vec2 inset = mix(vec2(0.007), vec2(0.993), vec2(a_uv.x, 1.0 - a_uv.y));
@@ -238,6 +256,9 @@ vec3 encode(vec3 c) {
 
 const FRAGMENT = `
 flat in mediump vec4 v_color;
+#if SHADE == LIT || (SHADE == UNLIT && defined(TEXTURED))
+in mediump vec3 v_lamps;
+#endif
 #ifdef NEEDS_VIEW
 in highp vec3 v_view;
 #endif
@@ -652,7 +673,10 @@ void main() {
   alpha = mix(alpha, 1.0, rim * rim * rim * 0.85);
 #endif
 #elif SHADE == LIT
-  c = lit(c, n, v) + m_emissive.rgb;
+  // REWIND. Blue and pink rim light at grazing angles on moulded plastic.
+  float edge = max(0.0,1.0 - max(dot(v,n),0.0));
+  vec3 rim = mix(vec3(.065,.012,.039),vec3(.008,.071,.14),n.x*.5+.5);
+  c = lit(c, n, v)*v_lamps + m_emissive.rgb + rim*(edge*edge)*(1.0-m_info.w);
 #elif SHADE == WET
   highp vec3 across = fwidth(v_skin);
   // Bumps smaller than a pixel would only sparkle, so they flatten out first.
@@ -688,6 +712,15 @@ void main() {
 #else
   c += m_emissive.rgb;
 #if SHADE == UNLIT && defined(TEXTURED)
+  if (m_params.w == 44.0) {
+    // Printed surfaces darken with the ceiling lights. CRT and control pixels stay readable.
+    float level = clamp((e_sun.w - 0.10)*1.12,0.04,1.0);
+    c *= mix(vec3(.025,.045,.14),clamp(v_lamps,vec3(.3),vec3(1.18)), level);
+  } else if (m_params.w == 43.0) {
+    vec2 d = fract(v_uv * vec2(.793,.667)+.5)-.5;
+    float pool = max(0.0,1.0 - dot(d,d)*2.);
+    c *= vec3(.58,.61,.86)*(.62+pool*.85)*min(e_sun.w,1.0);
+  }
   // Undoes ahead what encode does, so that a picture of a screen keeps its own colours.
   c = mix(c, c / (max(1.0 - c, 0.015) * e_sun.w), m_params.x);
 #endif

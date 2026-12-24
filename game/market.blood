@@ -203,7 +203,7 @@ fn Store.settle(mut s: Store) {
     let receipts = visits * low(a.price, 425) * 65 / 100
     let tickets = if a.event == 0 { 0i32 } else { 12 + a.rep / 5 + low(12, a.tonight * 2) }
     if a.event == 2 && a.highscore > 0 { tickets += 12 }
-    if a.incident == EV_PREMIERE && a.resolved != 0 { tickets += 210 }
+    if a.incident == EV_PREMIERE && a.resolved == 1 { tickets += 210 }
     receipts += tickets * (if a.incident == EV_PREMIERE { 28 } else { 85 })
     if a.incident == EV_BOYCOTT && a.resolved == 0 { receipts = receipts / 2 }
     s.a.earn(receipts)

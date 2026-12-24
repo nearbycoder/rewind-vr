@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict'
+import { launch } from './browser.mjs'
+
+export async function session(t,options={}){
+  const browser=await launch({page:{viewport:{width:1280,height:780},deviceScaleFactor:process.env.CI?.45:1,...options.page},args:options.args})
+  const {page,errors,url,end}=browser
+  t.after(async()=>{await end();assert.deepEqual(errors,[],'No uncaught exceptions, asset or WebGL errors')})
+  page.setDefaultTimeout(16000)
+  const click=label=>page.getByRole('button',{name:label,exact:typeof label==='string'}).first().click()
+  const frames=async(n=3)=>{
+    const prev=await page.evaluate(()=>shift.host.frames)
+    await page.waitForFunction(end=>shift.host.frames>=end,prev+n)
+  }
+  const ready=async()=>{await page.waitForSelector('html[data-ready]',{timeout:35000});await frames()}
+  const visit=async(q='')=>{await page.goto(url+'play.html?inspect&'+q);await ready()}
+  const state=()=>page.evaluate(()=>({...shift.s.a}))
+  return {...browser,click,frames,ready,visit,state}
+}

@@ -13,7 +13,11 @@
     "start": "node tools/serve.mjs",
     "test": "node --test 'tests/*.test.mjs'",
     "test:blood": "blood test game",
-    "test:e2e": "node --test 'tests/e2e/*.test.mjs'"
+    "test:e2e": "node --test --test-concurrency=1 'tests/e2e/*.test.mjs'",
+    "pretest": "node tools/compile.mjs",
+    "test:native": "node --test 'tests/native/*.test.mjs'",
+    "trailer": "node tools/trailer.mjs",
+    "generate": "node tools/layout.mjs && node tools/schema.mjs"
   },
   "devDependencies": {
     "@fontsource/anton": "5.3.1",

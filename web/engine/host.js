@@ -90,6 +90,8 @@ export class Host {
       const xr=await openSession({wants:this.x.wants,renderer:this.renderer,targetHz:90,
         onEnd:()=>this.flatMode(), onVisibility:()=>{this.last=0}})
       this.xr=xr
+      this.floorSpace=xr.space
+      this.calibrated=false
       cancelAnimationFrame(this.raf)
       this.xrInput=createXRInput(xr.session,xr.space,xr)
       this.quality=createQuality(xr,this.renderer)
@@ -121,8 +123,20 @@ export class Host {
       this.frames++
       this.stats.frameMs+=((dt*1000)-this.stats.frameMs)*.05
       if(this.inputs.buffer!==x.e.memory.buffer)this.inputs=new Float32Array(x.e.memory.buffer,this.bridge,24)
-      const pose=xr?frame.getViewerPose(xr.space):null
+      let pose=xr?frame.getViewerPose(xr.space):null
       if(xr&&!pose)return
+      if(xr&&!this.calibrated){
+        // Move viewer and hands together once, never lift the player while they lean.
+        const height=frame.getViewerPose(this.floorSpace)?.transform.position.y
+        const lift=this.seated && height>.5 && height<1.41 ? Math.min(.7,1.57-height) : 0
+        xr.space=lift?this.floorSpace.getOffsetReferenceSpace(new XRRigidTransform({x:0,y:-lift,z:0})):this.floorSpace
+        this.xrInput.space=xr.space
+        this.seatLift=lift
+        this.controls[12]=1
+        this.calibrated=true
+        pose=frame.getViewerPose(xr.space)
+        if(!pose)return
+      }
       if(xr){
         this.quality.update(now,pose)
         this.xrInput.write(frame,pose,x.input)

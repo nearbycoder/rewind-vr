@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>At the counter · Be Kind, Rewind</title>
+  <meta name="theme-color" content="#0c1031">
+  <meta name="description" content="Run a neighborhood video store from your browser or in WebXR. Play Career, Friday Night Rush, Retro Arcade and eight more modes.">
+  <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="play.css">
+  <link rel="preload" href="game.wasm" as="fetch" crossorigin>
+  <script type="module" src="play.js"></script>
+</head>
+<body>
+  <main id="game">
+    <canvas id="scene" aria-label="3D video store. Use the counter actions, click or drag a case. Right drag to look around."></canvas>
+    <div id="hud" hidden>
+      <header class="hud-top">
+        <div id="status" class="glass">
+          <button id="goal" aria-label="Current goal"><span data-icon="tape"></span><b id="year"></b></button>
+          <button id="report" aria-label="Shift report"><span id="progress"></span><b id="balance"></b><span id="reputation"></span></button>
+        </div>
+        <nav class="glass" aria-label="Store controls">
+          <button id="vr" hidden><span data-icon="headset"></span>Enter VR</button>
+          <button id="travel" aria-label="Aisles"><span data-icon="pin"></span><span>Aisles</span></button>
+          <button id="manage" aria-label="Manager"><span data-icon="folder"></span><span>Manager</span></button>
+          <button id="volume" aria-label="Toggle sound" data-icon="sound"></button>
+          <button id="menu" aria-label="Pause menu" data-icon="menu"></button>
+        </nav>
+      </header>
+      <button id="incident" hidden></button>
+      <div id="hover" hidden></div>
+      <div id="station-controls">
+        <button id="turn-left" aria-label="Turn left" data-icon="back"></button>
+        <button id="turn-right" aria-label="Turn right" data-icon="next"></button>
+      </div>
+      <div id="desk">
+        <div class="glass" id="speech" aria-live="polite">
+          <div class="speech-row"><b id="speaker"></b><span id="stage"></span></div>
+          <p id="line"></p>
+        </div>
+        <div id="shortcuts"></div>
+      </div>
+      <button id="return-ui" hidden>Show controls</button>
+      <div id="drawer" hidden>
+        <section role="dialog" aria-modal="true" aria-labelledby="heading" id="sheet">
+          <header><button id="back" aria-label="Go back" data-icon="back"></button><span id="kicker"></span><button id="dismiss" aria-label="Close" data-icon="close"></button></header>
+          <div id="description">
+            <img id="jacket" hidden alt=""><div><h1 id="heading"></h1><p id="bodycopy"></p></div>
+          </div>
+          <div id="filter" hidden><span data-icon="search"></span><input id="find" type="search" autocomplete="off" placeholder="Search by title" aria-label="Search by title"></div>
+          <div id="items"></div>
+          <footer id="paging"><button id="previous" data-icon="back" aria-label="Previous page"></button><span id="page"></span><button id="next" data-icon="next" aria-label="Next page"></button></footer>
+        </section>
+      </div>
+      <div id="media" role="dialog" aria-modal="true" aria-label="Video player" hidden>
+        <div class="monitor"><header><b id="channel"></b><button id="stop" aria-label="Close player" data-icon="close"></button></header>
+          <canvas id="picture" width="640" height="480"></canvas><div id="transport"></div>
+        </div>
+      </div>
+      <div id="notice" role="status" hidden></div>
+      <div id="stats" hidden></div>
+    </div>
+  </main>
+  <section id="loading">
+    <div><div class="mark" data-icon="rewind"></div><h1>BE KIND, <em>REWIND</em></h1>
+      <div class="track"><div id="bar"></div></div>
+      <p id="note" aria-live="polite">Unlocking the front door…</p>
+      <a href="./" id="home">Return to the website</a>
+      <noscript>This game needs JavaScript and WebGL 2.</noscript>
+    </div>
+  </section>
+</body>
+</html>

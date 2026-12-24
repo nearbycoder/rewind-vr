@@ -1,0 +1,315 @@
+import { Action as A, Note as N, Phase as P, Mode as M, Hand as H, Media as F, Status as S, Spot as Z } from '../../content/contract.js'
+import { byId } from '../../content/campaigns.js'
+import { layout } from '../../content/layout.js'
+import { products } from '../../content/people.js'
+import { Book,download,prefs,score,slot,write } from '../engine/saves.js'
+import { Mixer } from '../engine/sound.js'
+import { games,createGame } from '../arcade/games.js'
+import { cash,options } from './dialogue.js'
+import { physical,tag } from './physical.js'
+import { warnings,feedback } from './feedback.js'
+import { Electronics } from './electronics.js'
+import { menu } from './menu.js'
+import { available } from './commands.js'
+
+const modesThatPause=new Set(['menu','settings','help','lesson','switch','restart','modes'])
+const framesThatOpen=new Set([N.WON,N.CLOSED])
+const stationTour=[7,1,2,3,4,5,8,9,0]
+const tourText=[
+  'Step behind the till. The card, scanner, rewinder and dot-matrix printer all work.',
+  'Browse the latest jackets. Take home a rental copy or get a price on a distributor sample.',
+  'Find cartridges, clean their contacts, or sit down at the store console.',
+  'Slide a quarter into a cabinet. Four original games are on free play.',
+  'Turn the gumball crank or make a fresh batch of popcorn.',
+  'Returns go here. Check the label, inspect the tape, fix damage and rewind.',
+  'Look for the genre signs. File each return where its title belongs.',
+  'It’s Friday night. The door sticks when it rains. Head down the center aisle.',
+  'Put your favorite on the staff stand or discount a weekend pick.',
+  'Expand the shop to open this members’ screening corner.'
+]
+
+export class Shift {
+  constructor(ui,options={}) {
+    this.ui=ui
+    this.settings=prefs()
+    this.mix=new Mixer()
+    this.stack=[]
+    this.message=''
+    this.warning=false
+    this.messageUntil=0
+    this.answer=-1
+    this.spin=0
+    this.zoomed=false
+    this.keys=new Set()
+    this.pads=new Set()
+    this.choices=[]
+    this.tour=options.tour
+    this.position=0
+    this.intro=options
+    this.input=null
+    this.showStats=options.stats===true
+    this.talking=0
+  }
+  get panel(){return this.stack.at(-1)}
+  get paused(){return this.tour||this.stack.some(p=>modesThatPause.has(p.id))}
+  init(host){
+    this.host=host
+    this.s=host.store
+    this.book=new Book(this.s)
+    const campaign=this.s.campaign
+    if(!this.tour){
+      const saved=slot(campaign)
+      if(saved && !this.book.accept(saved)){
+        this.book.blocked=true
+        this.message='Saved game could not be read. Use Restart to replace it.'
+        this.messageUntil=10
+      }
+    }
+    this.electronics=new Electronics(host)
+    this.ui.attach(this)
+    this.applySettings()
+    this.mix.inside(true)
+    this.setScene()
+    if(this.intro.year===1988 && !this.tour && this.s.a.start_year!==1988 && campaign.id==='career')this.show('restart',{...campaign,year:1988})
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){this.save();this.keys.clear();this.pads.clear();this.mix.inside(false)}
+      else this.mix.inside(true)
+    })
+    window.addEventListener('pagehide',()=>this.save())
+    window.addEventListener('blur',()=>{this.keys.clear();this.pads.clear()})
+  }
+  setScene(){
+    this.zoomed=false;this.spin=0;this.answer=-1
+    this.stack=[]
+    this.host.controls[18]=this.tour?1:0
+    this.lastRealm=-1
+    const {a}=this.s
+    if(this.tour){this.station(0);return}
+    this.host.go(a.mode===M.ARCADE?3:0)
+    if(a.phase>=P.CLOSED)this.goto('report')
+    else if(a.mode===M.ARCADE)this.goto('games')
+    else this.refresh()
+    this.electronics.update(true)
+    if(!this.tour)this.save()
+  }
+  switch(campaign,resume){
+    const same=this.s.campaign.id===campaign.id
+    if(!same)this.save()
+    if(this.media)this.closeMedia()
+    this.track('',false)
+    const next=byId(campaign.id)
+    this.s.start(next,{year:campaign.year})
+    this.book=new Book(this.s)
+    if(resume&&!this.book.accept(slot(next))) {
+      this.book.blocked=true
+      this.toast('That save could not be read. Choose a new game to replace it.',true)
+    }
+    this.tour=false
+    this.message=''
+    this.keys.clear()
+    this.chooser=''
+    this.setScene()
+    this.mix.play('door')
+    if(this.host.xr)this.goto('guide')
+    const query=new URLSearchParams({mode:next.id})
+    history.replaceState(null,'','play.html?'+query)
+  }
+  save(tell=false) {
+    if(this.tour || !this.book)return
+    const ok=this.book.save()
+    if(tell)this.toast(ok?'Saved on this device':'Cannot save here. Use Export save.',!ok)
+  }
+  export(){
+    const data=this.book.snapshot()
+    download(new Blob([JSON.stringify(data)],{type:'application/json'}),'rewind-'+data.id+'-'+data.summary.year+'.json')
+    this.toast('Exported '+data.id+' save')
+  }
+  import(){
+    const picker=document.createElement('input')
+    picker.type='file';picker.accept='application/json,.json'
+    picker.onchange=async()=>{
+      const file=picker.files[0]
+      if(!file)return
+      try{
+        if(file.size>400000)throw Error()
+        const data=JSON.parse(await file.text())
+        if(data.id!==this.s.campaign.id){this.toast('Switch to the matching mode before importing.',true);return}
+        if(!window.confirm('Replace your current '+this.s.campaign.name+' shift with this file?'))return
+        if(!this.book.accept(data))throw Error()
+        this.book.blocked=false
+        this.setScene()
+        this.toast('Shift restored')
+      }catch{this.toast('This file is not a valid save for the current shift.',true)}
+    }
+    picker.click()
+  }
+  async leave(){
+    this.save()
+    this.mix.inside(false)
+    if(this.host.xr)await this.host.exit()
+    location.href='./'
+  }
+  applySettings(){
+    const p=this.settings,h=this.host
+    if(h.seated!==p.seated){h.seated=p.seated;h.calibrated=false}
+    h.controls[0]=p.height/100
+    h.controls[1]=+p.reach
+    h.controls[5]=+p.smooth
+    h.controls[6]=p.turn
+    h.maxScale=[.86,1.4,2][p.quality]??1.4
+    h.resize()
+    document.body.classList.toggle('large',p.large)
+    this.mix.set(p.volume,p.rain)
+  }
+  set(key,val){
+    this.settings[key]=val
+    write('settings',this.settings)
+    this.applySettings()
+    this.refresh()
+  }
+  toast(str,bad=false){
+    if(!str)return
+    this.message=str
+    this.warning=bad
+    this.messageUntil=this.host.time+(bad?4:2.7)
+    this.ui.notify(this)
+  }
+  refresh(){
+    const {a}=this.s
+    const key=[a.target,a.guest,a.day,a.tonight,a.phase,a.orders,a.sorted,a.mode].join('/')
+    if(key!==this.chooser){
+      this.chooser=key
+      this.choices=options(this.s)
+      for(let i=0;i<3;i++){
+        const id=this.choices[i]?.id??-1
+        this.host.controls[i+7]=this.tour?-1:id
+        if(id>=0)this.electronics.cover(id)
+      }
+    }
+    this.quick=available(this).filter(Boolean)
+    this.sheet=this.panel?menu(this):null
+    this.ui.render(this)
+  }
+  show(id,arg) {
+    if(id==='ask')this.answer=-1
+    if(id==='menu')this.save()
+    const old=this.panel
+    if(!old||old.id!==id||old.arg!==arg)this.stack.push({id,arg,page:0,query:''})
+    this.refresh()
+  }
+  goto(id,arg){
+    this.stack=[]
+    if(id==='guide'&&!this.host.xr){this.refresh();return}
+    this.show(id,arg)
+  }
+  back(){
+    if(this.media){this.closeMedia();return}
+    this.stack.pop()
+    this.refresh()
+  }
+  close(){
+    if(this.media){this.closeMedia();return}
+    this.stack=[]
+    this.refresh()
+  }
+  toggle(){
+    if(this.media||this.panel)this.close()
+    else this.show('guide')
+  }
+  use(choice){
+    if(!choice||typeof choice.run!=='function')return
+    this.mix.unlock()
+    this.mix.play('button',.36)
+    this.host.haptic(.17,17)
+    choice.run()
+  }
+  act(op,x=0,y=0){
+    if(this.tour)return false
+    const {s}=this,{a}=s
+    const was=a.phase,oldGuest=a.guest,prev=a.selected
+    const n=s.act(op,x,y)
+    const bad=!!warnings[n]
+    this.mix.action(op,n,x)
+    this.host.haptic(bad?.15:n===N.PAID?.76:.48,bad?100:n===N.PAID?70:37)
+    let info=bad?warnings[n]:feedback[n]
+    if(n===N.PAID)info=cash(a.last_total)+' paid · Receipt ready'
+    if(n===N.PICKED)info=s.catalog[a.selected].title+' · '+s.catalog[a.selected].rating
+    if(n===N.CHECKED)info=s.stock[a.selected].damage?'Damage found. Use the repair kit.':'No damage found'
+    if(n===N.SOLD)info=products[x]+' added'
+    if(n===N.GUMBALL)info=['Blue raspberry','Cherry','Lemon','Sour apple','Mystery grape'][a.butter]+' • 25¢'
+    if(n===N.FIXED&&s.stock[a.selected]?.damage)info='Mechanism fixed. Clean the media next.'
+    if(n===N.GAME)info='Score recorded'
+    if(n===N.ARRIVED||n===N.ASKED||oldGuest!==a.guest||a.phase!==was||bad)this.talking=2.9
+    if(op===A.ASK||op===A.NEXT)this.answer=-1
+    if(prev!==a.selected || a.hand>H.OUTSIDE || n===N.SEALED){this.zoomed=false;this.spin=0}
+    if(op===A.SCAN||op===A.CHOOSE){this.zoomed=false;this.spin=0}
+    if(info)this.toast(info,bad)
+    this.book.dirty=true
+    this.electronics.update(true)
+    if(n===N.PLAYING && a.hand===H.CONSOLE){
+      this.startGame(Math.max(0,games.findIndex(m=>m.title===s.catalog[a.selected].title)))
+    }else if(framesThatOpen.has(n)||a.phase>=P.CLOSED){
+      this.save();this.goto('report')
+    }else if(a.phase!==was || n===N.ARRIVED || n===N.BEGUN || n===N.FILED || n===N.CORRECT || n===N.DOWN || n===N.WORLD || n===N.FOUND){
+      if(a.phase===P.RECEIPT||n===N.FILED)this.save()
+      this.goto('guide')
+    }else this.refresh()
+    return !bad
+  }
+  choose(id,force=false) {
+    const {s}=this,{a}=s
+    if(a.mode===M.CHALLENGE && !force){this.act(A.CHOOSE,id);return}
+    if(this.act(A.PICK,id)){
+      if(force && !a.realm)this.host.go(0)
+      this.goto('guide')
+    }
+  }
+  file(id) {
+    const m=this.s.titles[id]
+    if(m)this.act(A.SHELVE,m.genre,m.rank)
+  }
+  recover(id){
+    if(this.s.stock[id].status===S.STOLEN && !this.s.has(11)){this.show('upgrade',11);return}
+    this.act(A.TRACK,id)
+  }
+  load(id){
+    const {a,stock}=this.s,t=stock[a.selected]
+    if(!t)return
+    const valid={vcr:F.VHS,dvd:F.DVD,console:F.GAME,deck:F.VHS}
+    if(t.format!==valid[id]){this.toast(warnings[N.BAD_FORMAT],true);return}
+    if(this.act(A.LOAD,id==='deck'?H.REWINDER:id==='console'?H.CONSOLE:H.PLAYER))this.goto('guide')
+  }
+  zoom(){this.zoomed=!this.zoomed;this.spin=0;this.close()}
+  flip(){this.spin=this.spin===0?Math.PI:0;this.refresh()}
+  travel(i){
+    if(this.s.a.realm)return this.toast('Follow the clue on the tape first.',true)
+    this.host.go(i)
+    this.zoomed=false
+    this.mix.play('doorClose',.21)
+    this.close()
+  }
+  turn(dir){this.host.turn(dir);this.close()}
+  station(i){
+    this.position=(i+stationTour.length)%stationTour.length
+    const id=stationTour[this.position]
+    this.tourPoint={name:layout.stations[id].name,text:tourText[id],n:this.position+1,total:stationTour.length}
+    this.host.go(id)
+    this.refresh()
+  }
+  changedXR(active){
+    this.keys.clear()
+    this.pads.clear()
+    this.host.controls[12]=1
+    this.ui.immersive(active)
+    if(active)this.goto(this.s.a.phase>=P.CLOSED?'report':'guide')
+    else this.close()
+  }
+  async vr() {
+    try{
+      this.mix.unlock()
+      if(this.host.xr)await this.host.exit()
+      else await this.host.enter()
+    }catch(error){this.toast(error.message,true)}
+  }
+  error(error){this.ui.error(error)}
+}

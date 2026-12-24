@@ -9,7 +9,7 @@ export function write(key,value) {
   try {localStorage.setItem(prefix+key,JSON.stringify(value));return true} catch {return false}
 }
 export function prefs() {
-  const options={volume:.78,rain:.46,height:0,reach:true,smooth:false,turn:0,quality:1,hints:true,large:false}
+  const options={volume:.78,rain:.46,height:0,seated:true,reach:true,smooth:false,turn:0,quality:1,hints:true,large:false}
   const saved=read('settings')||{}
   for(const [key,def] of Object.entries(options)){
     if(typeof saved[key]===typeof def) options[key]=saved[key]
