@@ -87,7 +87,7 @@ fn Store.next_guest(mut s: Store) {
     s.a.snacks = s.a.roll(3)
     if s.a.has(U_BOUTIQUE) && s.a.roll(3) == 0 { s.a.snacks = 3 + s.a.roll(2) }
     s.a.customer_style = if mode == M_CHALLENGE { low(3, s.a.tonight / 3) } else { low(3, s.a.day / 4 + s.a.roll(2)) }
-    if mode != M_CHALLENGE && mode != M_RUSH {
+    if mode != M_CHALLENGE && mode != M_RUSH && !(mode==M_CAREER && first) {
         // Only one return per visit. Overdue customers have priority.
         for i in 0..s.stock.len() {
             let t = s.stock[i]

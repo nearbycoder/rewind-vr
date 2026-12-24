@@ -44,7 +44,7 @@ fn Store.read(mut s: Store, data: [i32]) -> bool {
     }
     // Keep headroom for all arithmetic, even when the save came from another device.
     for i in 2..LEDGER_WORDS + 2 {
-        if !within(data[i], -99000000, 99000000) && data[i] != a.seed { return false }
+        if !within(data[i], -99000000, 99000000) && i != 2+SEED_INDEX { return false }
     }
     let at = 2u64 + LEDGER_WORDS
     for i in 0..PATRONS {
@@ -73,6 +73,7 @@ fn Store.read(mut s: Store, data: [i32]) -> bool {
         at += TAPE_WORDS
     }
     s.elapsed = 0.0
+    s.stock_revision += 1
     s.revision += 1
     s.note = N_OK
     true

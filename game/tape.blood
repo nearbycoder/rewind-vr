@@ -1,0 +1,191 @@
+/// A clamshell has a hinge, a removable insert, two independently turning reels, and a printed outer sleeve.
+namespace rewind
+
+struct Props {
+    base: bxr.Entity
+    hinge: bxr.Entity
+    tape: bxr.Entity
+    spools: Vec<bxr.Entity>
+    winds: Vec<bxr.Entity>
+    scratch: bxr.Entity
+    cart: bxr.Entity
+    disc: bxr.Entity
+    picks: Vec<bxr.Entity>
+    pick_art: Vec<bxr.Entity>
+    pick_shade: Vec<bxr.Entity>
+    under: bxr.Entity
+    cover: bxr.Entity
+    label: bxr.Entity
+    tape_label: bxr.Entity
+    angle: f32 = 0.0
+    turn: f32 = 0.0
+    known: i32 = -1
+}
+
+fn Props.new(mut w: bxr.World, k: Kit) -> Props {
+    let picks = Vec<bxr.Entity>.new()
+    let pick_art = Vec<bxr.Entity>.new()
+    let pick_shade = Vec<bxr.Entity>.new()
+    for j in 0..3u64 {
+        let p = clock_base(mut w,k,bxr.input.Pose.IDENTITY)
+        let start = w.slots()
+        let _ = k.box(mut w,at(0.0,0.0,0.0),v(0.182,0.282,0.046),BLACK,0.006)
+        let _ = k.box(mut w,at(0.0,0.0,0.019),v(0.184,0.285,0.014),0x24212f,0.004)
+        let face = k.image(mut w,k.jackets,at(0.0,0.0,0.0263),0.173,0.271)
+        group_all(mut w,p,start)
+        let shadow = k.dark(mut w,bxr.input.Pose.IDENTITY,0.237,0.186,0.87)
+        pick_art.push(face)
+        picks.push(p)
+        pick_shade.push(shadow)
+    }
+    let base = clock_base(mut w,k,bxr.input.Pose.IDENTITY)
+    let first = w.slots()
+    let _ = k.box(mut w,at(0.0,0.0,-0.018),v(0.182,0.282,0.012),0x292532,0.005)
+    for dir in [-1.0f32,1.0] {
+        let _ = k.box(mut w,at(0.089*dir,0.0,-0.001),v(0.006,0.274,0.037),INK,0.002)
+        let _ = k.box(mut w,at(0.0,0.138*dir,-0.001),v(0.178,0.005,0.037),INK,0.002)
+    }
+    let _ = k.image(mut w,k.decals,at(0.0,0.0,-0.011),0.136,0.135,11)
+    let _ = k.image(mut w,k.decals,at(0.0,0.0,-0.025,PI),0.141,0.158,10)
+    let hinge = clock_base(mut w,k,at(-0.091,0.0,0.017))
+    let page = w.slots()
+    let _ = k.box(mut w,at(0.0,0.0,0.02),v(0.184,0.284,0.012),0x1c1b30,0.005)
+    let cover = k.image(mut w,k.closeup,at(0.0,0.0,0.0263),0.175,0.273)
+    let _ = k.box(mut w,at(-0.087,0.0,0.023),v(0.004,0.269,0.01),0x505269,0.002)
+    let _ = k.image(mut w,k.decals,at(0.0,0.0,0.013,PI),0.116,0.116,7)
+    let _ = k.image(mut w,k.signs,at(0.0,-0.086,0.012,PI),0.159,0.041,20)
+    group_all(mut w,hinge,page)
+    group_all(mut w,base,first)
+    let under = k.dark(mut w,at(0.0,DESK_Y+0.008,-0.531),0.389,0.301)
+    let tape = clock_base(mut w,k,bxr.input.Pose.IDENTITY)
+    let body = w.slots()
+    let _ = k.box(mut w,at(0.0,0.0,0.0),v(0.234,0.133,0.03),0x1a1821,0.004)
+    let _ = k.box(mut w,at(0.0,0.059,0.0),v(0.234,0.017,0.033),0x343443,0.002)
+    let _ = k.box(mut w,at(0.0,-0.053,0.014),v(0.188,0.016,0.005),0x282732,0.002)
+    for i in 0..12u64 {
+        let x = i.to_f32()*0.0155-0.084
+        let _ = k.box(mut w,at(x,-0.053,0.017),v(0.002,0.013,0.002),0x434354)
+    }
+    let spools = Vec<bxr.Entity>.new()
+    let winds = Vec<bxr.Entity>.new()
+    for dir in [-1.0f32,1.0] {
+        let x = dir*0.063
+        let _ = k.box(mut w,at(x,0.0,0.014),v(0.075,0.082,0.006),0x6d6b76,0.003)
+        let _ = k.tube(mut w,at(x,0.0,0.017,0.0,HALF),0.073,0.003,0xc2b99d)
+        let wind = k.tube(mut w,at(x,0.0,0.0188,0.0,HALF),0.057,0.001,0x341f29)
+        winds.push(wind)
+        let hub = clock_base(mut w,k,at(x,0.0,0.019))
+        let start = w.slots()
+        let _ = k.tube(mut w,at(x,0.0,0.019,0.0,HALF),0.036,0.002,CREAM)
+        let _ = k.tube(mut w,at(x,0.0,0.02,0.0,HALF),0.022,0.002,BLACK)
+        for t in 0..6u64 {
+            let a = t.to_f32()*PI/3.0
+            let _ = k.box(mut w,at(x+std.f32.cos(a)*0.011, std.f32.sin(a)*0.011,0.021,0.0,0.0,a),v(0.009,0.0035,0.002),CREAM)
+        }
+        group_all(mut w,hub,start)
+        spools.push(hub)
+        for y in [-0.046f32,0.046] {
+            let _ = k.tube(mut w,at(dir*0.103,y,0.015,0.0,HALF),0.006,0.001,SILVER)
+        }
+        let _ = k.tube(mut w,at(x,0.0,-0.015,0.0,HALF),0.036,0.0025,BLACK)
+        let _ = k.tube(mut w,at(x,0.0,-0.017,0.0,HALF),0.029,0.0025,BEIGE)
+    }
+    let tape_label = k.image(mut w,k.closeup,at(0.0,0.0,0.0161),0.045,0.069)
+    let _ = k.image(mut w,k.decals,at(0.0,0.0,-0.016,PI),0.058,0.058,11)
+    let scratch = k.box(mut w,at(0.048,0.028,0.023,0.0,0.0,-0.715),v(0.073,0.002,0.002),PINK)
+    group_all(mut w,tape,body)
+    let cart = clock_base(mut w,k,bxr.input.Pose.IDENTITY)
+    let game_start = w.slots()
+    let _ = k.box(mut w,at(0.0,0.0,0.0),v(0.148,0.119,0.028),0x858395,0.006)
+    let _ = k.box(mut w,at(0.0,-0.061,0.0),v(0.129,0.011,0.02),INK)
+    for i in 0..14u64 {
+        let _ = k.box(mut w,at(-0.051+i.to_f32()*0.008,-0.065,0.009),v(0.005,0.008,0.004),GOLD)
+    }
+    for i in 0..7u64 {
+        let _ = k.box(mut w,at(-0.053,i.to_f32()*0.009-0.028,0.014),v(0.033,0.005,0.006),0x515063)
+    }
+    let label = k.image(mut w,k.closeup,at(0.015,0.0,0.0142),0.074,0.104)
+    group_all(mut w,cart,game_start)
+    let disc = clock_base(mut w,k,bxr.input.Pose.IDENTITY)
+    let dvd_start = w.slots()
+    let _ = k.tube(mut w,at(0.0,0.0,0.0,0.0,HALF),0.142,0.005,SILVER)
+    let _ = k.tube(mut w,at(0.0,0.0,0.003,0.0,HALF),0.128,0.002,0x8471af)
+    let _ = k.image(mut w,k.signs,at(0.0,0.033,0.0049),0.083,0.022,0)
+    let _ = k.tube(mut w,at(0.0,0.0,0.0,0.0,HALF),0.034,0.009,BLACK)
+    group_all(mut w,disc,dvd_start)
+    Props { picks, pick_art, pick_shade, base, hinge, tape, cart, disc, scratch, spools, winds, under, cover, label, tape_label }
+}
+
+fn choice_pose(i: u64, level: f32) -> bxr.input.Pose {
+    let x = i.to_f32()-1.0
+    at(x*0.212,1.098+level,-0.621+0.03*x.abs(),-x*0.144,-0.469)
+}
+
+fn Props.animate(mut p: Props, mut w: bxr.World, s: Store, f: bxr.input.Frame, ctl: [f32], held: i32, palm: bxr.input.Pose, hover: i32) {
+    let a = s.a
+    let level = ctl[0]
+    let selected = s.valid(a.selected)
+    let menu = a.phase==P_REQUEST && !selected && a.target>=0 && a.mode!=M_NIGHTMARE
+    let dt = f.dt
+    for i in 0..3u64 {
+        let id = ctl[7+i].to_i32()
+        let on = menu && s.valid(id)
+        w.set_shown(p.picks[i],on)
+        w.set_shown(p.pick_shade[i],on)
+        if on {
+            w.set_param(p.pick_art[i],(id%384).to_f32())
+            let home = choice_pose(i,level)
+            let up = if id==hover { 0.031f32 } else { 0.0f32 }
+            let target = local(home,0.0,up,up*1.3)
+            if w.pos(p.picks[i]).y < 0.1 { place(mut w,p.picks[i],target) } else { glide(mut w,p.picks[i],target,dt*17.0) }
+            w.set_pos(p.pick_shade[i],v(home.pos.x,0.965+level,home.pos.z))
+        }
+    }
+    w.set_shown(p.base,selected && a.realm==0)
+    w.set_shown(p.under,selected && a.realm==0)
+    let format = if selected { s.stock[a.selected.to_u64()].format } else { -1i32 }
+    w.set_shown(p.tape,format==F_VHS && (a.hand!=H_PLAYER || a.playing==0) && a.realm==0)
+    w.set_shown(p.cart,format==F_GAME && a.realm==0)
+    w.set_shown(p.disc,format==F_DVD && a.hand!=H_PLAYER && a.realm==0)
+    if !selected { p.known = -1; return }
+    let t = s.stock[a.selected.to_u64()]
+    let opened = a.hand != H_CLOSED
+    let standing = at(if opened { 0.045 } else { -0.027 },1.101+level,-0.572,0.016,-0.527)
+    let closeup = f.head.compose(at(if opened { 0.084 } else { 0.0 },-0.009,-0.463,ctl[13],0.006))
+    let dest = if held==1 { palm } else if ctl[11]>0.5 && held==0 { closeup } else { standing }
+    if p.known != a.selected {
+        place(mut w,p.base,local(dest,0.0,0.011,-0.084))
+        p.known = a.selected
+        p.angle = 0.0
+    }
+    glide(mut w,p.base,dest,if held==1 { 1.0 } else { dt*17.0 })
+    let base = pose(w,p.base)
+    p.angle = approach(p.angle,if opened { -2.91 } else { 0.0 },dt*19.0)
+    w.set_rot(p.hinge,math.Quat.from_rotation_y(p.angle))
+    w.set_pos(p.under,v(base.pos.x,level+0.966,-0.573))
+    let media = if format==F_VHS { p.tape } else if format==F_GAME { p.cart } else { p.disc }
+    let packed = base.compose(at(0.0,0.0,0.002,0.0,0.0,if format==F_VHS { HALF } else { 0.0 }))
+    let dest_media = packed
+    if held==2 { dest_media = palm }
+    else if a.hand==H_OUTSIDE {
+        dest_media = if ctl[11]>0.5 { f.head.compose(at(0.0,0.012,-0.332,ctl[13])) } else { at(-0.015,1.207+level,-0.321,0.0,-0.619) }
+    } else if a.hand==H_REWINDER {
+        dest_media = rewind_pose().compose(at(0.0,level+0.096,-0.019,0.0,-HALF))
+    } else if a.hand==H_PLAYER {
+        let deck = if format==F_DVD { at(-1.353,1.016,-0.788,0.096) } else { player_pose() }
+        dest_media = deck.compose(at(-0.05,0.017+level,if a.playing>0 { 0.06 } else { 0.167 },0.0,-HALF))
+    } else if a.hand==H_CONSOLE {
+        dest_media = at(-1.082,1.113+level,-0.346,0.039)
+    }
+    if a.hand<=H_OPEN || held==2 { place(mut w,media,dest_media) }
+    else { glide(mut w,media,dest_media,dt*19.0) }
+    w.set_shown(p.scratch,t.damage>0 && a.checked>0)
+    let ratio = t.position.to_f32()/240.0
+    for i in 0..2u64 {
+        let roll = if i==0 { 1.0-ratio } else { ratio }
+        let size = 0.035 + 0.036*std.f32.sqrt(roll)
+        w.set_scale(p.winds[i],v(size,0.001,size))
+        p.turn += if a.motor==1 { -dt*9.0 } else if a.playing==1 { dt*0.9 } else { 0.0 }
+        w.set_rot(p.spools[i],math.Quat.from_rotation_z(p.turn))
+    }
+}

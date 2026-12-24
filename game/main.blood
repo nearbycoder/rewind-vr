@@ -8,6 +8,19 @@ struct Game {
     store: Store
     room: Room
     loco: bxr.interact.Locomotion
+    after: AfterHours = AfterHours {}
+    cast: Cast
+    props: Props
+    tools: Vec<Tools>
+    pad: bxr.Entity
+    tablet: bool = false
+    palm: bxr.input.Pose = bxr.input.Pose.IDENTITY
+    carrier: u64 = 1
+    held: i32 = 0
+    hover: i32 = -1
+    start_kind: i32 = 0
+    start_open: bool = false
+    start_dir: math.Vec3 = math.Vec3.ZERO
     controls: [f32; 24] = [0.0; 24]
     signal: [f32; 24] = [0.0; 24]
     since: f32 = 1.0
@@ -23,7 +36,12 @@ fn setup(mut w: bxr.World) -> Game {
     room.islands(mut w,mut loco)
     room.concessions(mut w,mut loco)
     room.desk(mut w,mut loco)
-    Game { tracker: bxr.input.Tracker.new(), store: Store.blank(), room, loco }
+    let props = Props.new(mut w,kit)
+    let tools = Vec<Tools>.new()
+    for _ in 0..2u64 { tools.push(Tools.new(mut w,kit,look)) }
+    let pad = kit.image(mut w,kit.panel,bxr.input.Pose.IDENTITY,PAD_W,PAD_H)
+    let cast = Cast.new(mut w)
+    Game { cast, props, tools, pad, tracker: bxr.input.Tracker.new(), store: Store.blank(), room, loco }
 }
 
 fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
@@ -42,8 +60,18 @@ fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
         w.rig.turn_about(f.head.pos,g.controls[4]*0.52359878)
         g.controls[4] = 0.0
     }
-    if g.controls[10] == 0.0 && g.controls[2] < 2.5 { let _ = g.loco.step(mut w,g.tracker,f) }
+    if g.controls[10] == 0.0 && g.controls[2] < 0.5 && g.store.a.realm==0 { let _ = g.loco.step(mut w,g.tracker,f) }
     g.room.animate(mut w,g.store,f,g.controls,g.since)
+    let account = g.store.a
+    let customer = if account.phase >= P_CLOSED || account.realm != 0 || g.controls[18]>0.5 { -1i32 } else { account.guest }
+    let feet = v(-0.085,0.0,-1.35-std.f32.clamp(g.room.level,0.0,0.11))
+    let mood = if account.phase==P_RECEIPT { if account.last_grade>0 { 1i32 } else { -1i32 } }
+        else if account.attempts>0 { -1i32 } else if account.phase==P_APPROVED { 1i32 } else { 0i32 }
+    g.cast.pose(mut w,customer,feet,f.head.pos,f.time,g.controls[14]>0.5 || account.guest_time<28,mood)
+    w.env.sky_top = v(0.81,0.75,1.10)
+    g.after.step(mut w,g.room.kit,account.realm,f)
+    g.point(mut w,f)
+    g.props.animate(mut w,g.store,f,g.controls,g.held,g.palm,g.hover)
 }
 
 @export("store_controls")

@@ -1,0 +1,1472 @@
+/// The regulars at the counter. Construction uses millimetres, degrees and RGB swatches.
+/// A look is a list of parts in joint space. Only the largest look needs actual world slots.
+namespace rewind
+
+// The second partner has a private wardrobe index. Public customer 7 uses both models.
+const ACTOR_PARTNER: i32 = 12
+const ACTOR_SHAPES: u64 = 9
+const ACTOR_FACE: u64 = 0
+const ACTOR_OVAL: u64 = 1
+const ACTOR_BEAD: u64 = 2
+const ACTOR_BOX: u64 = 3
+const ACTOR_ROD: u64 = 4
+const ACTOR_RING: u64 = 5
+const ACTOR_INK: u64 = 6
+const ACTOR_CLOTH: u64 = 7
+const ACTOR_POINT: u64 = 8
+
+// Rig. Mirrored bones have consecutive indices, screen left first.
+const ACTOR_FEET: u64 = 0
+const ACTOR_COAT: u64 = 1
+const ACTOR_HEAD: u64 = 2
+const ACTOR_EYE: u64 = 3
+const ACTOR_IRIS: u64 = 5
+const ACTOR_BROW: u64 = 7
+const ACTOR_LIP: u64 = 9
+const ACTOR_SMILE: u64 = 10
+const ACTOR_SLEEVE: u64 = 12
+const ACTOR_CUFF: u64 = 14
+const ACTOR_HAND: u64 = 16
+const ACTOR_PROP: u64 = 18
+const ACTOR_TEETH: u64 = 19
+const ACTOR_LASH: u64 = 20
+const ACTOR_LEGS: u64 = 22
+
+const ACTOR_PAPER: u32 = 0xfff3dc
+const ACTOR_GOLD: u32 = 0xffb52d
+const ACTOR_ROSE: u32 = 0xec4162
+const ACTOR_MINT: u32 = 0x36e2c1
+
+@derive(Copy)
+priv struct ActorLook { mesh: bxr.MeshId, mat: bxr.MaterialId }
+
+@derive(Copy)
+priv struct ActorPiece {
+    bone: u64
+    shape: u64
+    color: u32
+    pos: math.Vec3
+    rot: math.Quat
+    size: math.Vec3
+    radius: f32
+}
+
+@derive(Copy)
+priv struct ActorStyle {
+    // Height to shoulder, jacket width, face proportions.
+    shoulder: i32
+    width: i32
+    face_x: i32 = 390
+    face_y: i32 = 398
+    skin: u32
+    flush: u32
+    hair: u32
+    light: u32
+    coat: u32
+    trim: u32
+    pants: u32
+    shoe: u32
+    eye: u32
+    lid: f32 = 1.0
+    slant: f32 = 0.0
+}
+
+priv struct ActorModel {
+    id: i32
+    style: ActorStyle
+    pieces: Vec<ActorPiece>
+    bone: u64 = ACTOR_FEET
+    origin: bxr.input.Pose = bxr.input.Pose.IDENTITY
+}
+
+struct Cast {
+    priv looks: [ActorLook; 9]
+    priv models: Vec<ActorModel>
+    priv slots: Vec<bxr.Entity>
+    priv active: i32 = -1
+    priv visible: u64 = 0
+}
+
+priv fn actor_mm(x: i32, y: i32, z: i32) -> math.Vec3 {
+    math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32()).scale(0.001)
+}
+
+priv fn actor_turn(z: i32 = 0, y: i32 = 0, x: i32 = 0) -> math.Quat {
+    let d = std.f32.PI / 180.0
+    math.Quat.from_euler(.Yxz, y.to_f32() * d, x.to_f32() * d, z.to_f32() * d)
+}
+
+/// Convert once, when the part is cut. The shader expects a packed linear tint.
+priv fn actor_linear(channel: u32) -> f32 {
+    let x = (channel & 255).to_f32() / 255.0
+    x * (x * (x * 0.305306 + 0.682171) + 0.012523)
+}
+
+priv fn actor_color(rgb: u32) -> u32 {
+    bxr.rgba(actor_linear(rgb >> 16), actor_linear(rgb >> 8), actor_linear(rgb), 1.0)
+}
+
+priv fn ActorModel.anchor(mut m: ActorModel, bone: u64, x: i32 = 0, y: i32 = 0, z: i32 = 0,
+    roll: i32 = 0, yaw: i32 = 0, pitch: i32 = 0) {
+    m.bone = bone
+    m.origin = bxr.input.Pose { pos: actor_mm(x, y, z), rot: actor_turn(roll, yaw, pitch) }
+}
+
+priv fn ActorModel.part(mut m: ActorModel, shape: u64, tint: u32, x: i32, y: i32, z: i32,
+    width: i32, height: i32, depth: i32, roll: i32 = 0, yaw: i32 = 0, pitch: i32 = 0, rim: i32 = 0) {
+    let size = actor_mm(width, height, depth)
+    let actual = if m.bone == ACTOR_HEAD { size.mul(actor_head_scale(m.style)) } else { size }
+    m.pieces.push(ActorPiece {
+        bone: m.bone, shape, color: actor_color(tint), size
+        pos: m.origin.point(actor_mm(x, y, z))
+        rot: m.origin.rot.mul(actor_turn(roll, yaw, pitch))
+        radius: std.f32.min(rim.to_f32() * 0.001, 0.5 * std.f32.min(actual.y, std.f32.min(actual.x, actual.z)))
+    })
+}
+
+priv fn ActorModel.oval(mut m: ActorModel, tint: u32, x: i32, y: i32, z: i32,
+    width: i32, height: i32, depth: i32, roll: i32 = 0, yaw: i32 = 0, pitch: i32 = 0) {
+    let shape = if std.num.max(width, std.num.max(height, depth)) < 105 { ACTOR_BEAD } else { ACTOR_OVAL }
+    m.part(shape, tint, x, y, z, width, height, depth, roll, yaw, pitch)
+}
+
+priv fn ActorModel.box(mut m: ActorModel, tint: u32, x: i32, y: i32, z: i32,
+    width: i32, height: i32, depth: i32, rim: i32, roll: i32 = 0, yaw: i32 = 0, pitch: i32 = 0) {
+    m.part(ACTOR_BOX, tint, x, y, z, width, height, depth, roll, yaw, pitch, rim)
+}
+
+priv fn ActorModel.rod(mut m: ActorModel, tint: u32, x: i32, y: i32, z: i32,
+    width: i32, height: i32, depth: i32, rim: i32, roll: i32 = 0, yaw: i32 = 0, pitch: i32 = 0) {
+    m.part(ACTOR_ROD, tint, x, y, z, width, height, depth, roll, yaw, pitch, rim)
+}
+
+/// A painted detail. Light-independent so the eyes and mouth stay legible under the brim of a hat.
+priv fn ActorModel.ink(mut m: ActorModel, tint: u32, x: i32, y: i32, z: i32,
+    width: i32, height: i32, depth: i32, roll: i32 = 0, yaw: i32 = 0, pitch: i32 = 0) {
+    m.part(ACTOR_INK, tint, x, y, z, width, height, depth, roll, yaw, pitch)
+}
+
+priv fn ActorModel.hoop(mut m: ActorModel, tint: u32, x: i32, y: i32, z: i32,
+    width: i32, height: i32, yaw: i32 = 0) {
+    m.part(ACTOR_RING, tint, x, y, z, width, width, height, 0, yaw, 90)
+}
+
+fn Cast.new(mut w: bxr.World) -> Cast {
+    let vinyl = w.material(bxr.Material {
+        roughness: 0.74, color: math.Vec3.new(1.42, 1.31, 1.36)
+        emissive: math.Vec3.new(0.009, 0.004, 0.006)
+    })
+    let sewn = w.material(bxr.Material {
+        flags: bxr.abi.MATF_ROUND, roughness: 0.76, color: math.Vec3.splat(1.48)
+        emissive: math.Vec3.new(0.006, 0.003, 0.007)
+    })
+    let paint = w.material(bxr.Material { shade: bxr.abi.SHADE_UNLIT, color: math.Vec3.splat(2.75) })
+    let looks = [
+        ActorLook { mesh: w.mesh(bxr.geo.rounded_box(math.Vec3.ONE, 0.405, 4)), mat: vinyl }
+        ActorLook { mesh: w.mesh(bxr.geo.sphere(0.5, 16, 7)), mat: vinyl }
+        ActorLook { mesh: w.mesh(bxr.geo.sphere(0.5, 10, 5)), mat: vinyl }
+        ActorLook { mesh: w.mesh(bxr.geo.soft_box(1)), mat: sewn }
+        ActorLook { mesh: w.mesh(bxr.geo.soft_rod(12, 2)), mat: sewn }
+        ActorLook { mesh: w.mesh(bxr.geo.torus(0.445, 0.055, 24, 6)), mat: vinyl }
+        // Turn the poles toward the viewer, keeping 24 edges around each painted oval.
+        ActorLook { mesh: w.mesh(bxr.geo.sphere(0.5, 24, 3).transformed(math.Transform.from_rotation_x(std.f32.HALF_PI))), mat: paint }
+        ActorLook { mesh: w.mesh(bxr.geo.rounded_box(math.Vec3.ONE, 0.32, 2)), mat: vinyl }
+        ActorLook { mesh: w.mesh(bxr.geo.cone(0.5, 1.0, 14)), mat: vinyl }
+    ]
+    let models: Vec<ActorModel> = Vec.with_capacity(13)
+    let capacity: u64 = 0
+    for i in 0..=ACTOR_PARTNER.to_u64() {
+        let id = i.to_i32()
+        let model = ActorModel { id, style: actor_style(id), pieces: Vec.with_capacity(150) }
+        actor_clothes(mut model)
+        actor_face(mut model)
+        actor_hair(mut model)
+        actor_props(mut model)
+        let n = model.pieces.len() + if id == ACTOR_PARTNER { models[7].pieces.len() } else { 0 }
+        capacity = std.num.max(capacity, n)
+        models.push(move model)
+    }
+    // Register every (mesh, material) group now, even those first used late in a shift.
+    let slots: Vec<bxr.Entity> = Vec.with_capacity(capacity)
+    for i in 0..capacity {
+        let look = looks[i % ACTOR_SHAPES]
+        let e = w.spawn(look.mesh, look.mat, math.Vec3.ZERO)
+        w.set_pickable(e, false)
+        w.set_shown(e, false)
+        slots.push(e)
+    }
+    Cast { looks, models, slots }
+}
+
+// The joints below are in world space. A joint can also scale the parts it carries, as
+// when a blink closes the iris, highlights, lid and white together around the eye line.
+@derive(Copy)
+priv struct ActorJoint {
+    pos: math.Vec3 = math.Vec3.ZERO
+    rot: math.Quat = math.Quat.IDENTITY
+    scale: math.Vec3 = math.Vec3.ONE
+}
+
+priv fn ActorJoint.child(p: ActorJoint, pos: math.Vec3, rot: math.Quat = math.Quat.IDENTITY,
+    scale: math.Vec3 = math.Vec3.ONE) -> ActorJoint {
+    ActorJoint {
+        pos: p.pos.add(p.rot.mul_vec3(pos.mul(p.scale)))
+        rot: p.rot.mul(rot)
+        scale: p.scale.mul(scale)
+    }
+}
+
+// Both sleeves are made 238 mm between joint centres. Find a bend in the outward/downward
+// plane for each animated hand target. The extra length of the cuffs covers the elbow.
+priv fn actor_arm(mut joints: [ActorJoint], side: u64, width: i32, hand: math.Vec3, roll: f32, together: bool) {
+    let coat = joints[ACTOR_COAT]
+    let d: f32 = if side == 0 { -1.0 } else { 1.0 }
+    let start = math.Vec3.new(d * (width.to_f32() * 0.0005 - 0.008), 0.0, -0.009)
+    let delta = hand.sub(start)
+    let axis = delta.normalize_or_zero()
+    let pole = math.Vec3.new(d * (if together { 0.15 } else { 0.43 }), -1.0, -0.22)
+    let bend = pole.sub(axis.scale(axis.dot(pole))).normalize_or_zero()
+    let reach = std.f32.sqrt(std.f32.max(0.0, 0.238 * 0.238 - 0.25 * delta.length_sq()))
+    let elbow = start.add(delta.scale(0.5)).add(bend.scale(reach))
+    let down = math.Vec3.NEG_Y
+    joints[ACTOR_SLEEVE + side] = coat.child(start, math.Quat.from_rotation_arc(down, elbow.sub(start)))
+    joints[ACTOR_CUFF + side] = coat.child(elbow, math.Quat.from_rotation_arc(down, hand.sub(elbow)))
+    joints[ACTOR_HAND + side] = coat.child(hand, math.Quat.from_rotation_z(roll))
+}
+
+priv fn actor_gesture(mut joints: [ActorJoint], id: i32, width: i32, t: f32, beat: f32, joy: f32) {
+    let wave = std.f32.sin(t * 2.6)
+    let lift = 0.012 * wave + 0.054 * beat + joy * 0.018
+    let left = math.Vec3.ZERO
+    let right = math.Vec3.ZERO
+    let l: f32 = 0.0
+    let r: f32 = 0.0
+    let prop = actor_mm(0, -76, 231)
+    let tilt: f32 = 0.0
+    // A two-handed prop uses the same transform as its two grip points.
+    let grip: i32 = 0
+    match id {
+        0 => {
+            prop = actor_mm(-12, -12, 210).add(math.Vec3.new(0.008 * wave, 0.013 * std.f32.sin(t * 5.1) + 0.005 * beat, 0.0))
+            tilt = -0.075 + 0.055 * std.f32.sin(t * 4.8)
+            grip = 116
+        }
+        1 => {
+            left = actor_mm(-163, -81, 242).add(math.Vec3.Y.scale(0.48 * lift))
+            right = actor_mm(75, -86, 192)
+            r = -0.44
+        }
+        2 => {
+            left = actor_mm(-101, -194, 219).add(math.Vec3.Y.scale(0.52 * lift))
+            right = actor_mm(103, 49, 208).add(math.Vec3.new(0.018 * beat, 0.014 * wave, 0.022 * beat))
+            r = 0.59 + 0.07 * wave
+        }
+        3 => {
+            left = actor_mm(-183, -75, 241).add(math.Vec3.Y.scale(lift * 0.30))
+            l = 0.15 - 0.09 * wave
+            right = actor_mm(306, -82, 175).add(math.Vec3.Y.scale(lift))
+            r = -0.81 - 0.18 * beat
+        }
+        4 => {
+            prop = prop.add(math.Vec3.new(0.015 * wave, 0.059 + 0.009 * std.f32.sin(t * 5.7) + 0.72 * lift, 0.0))
+            tilt = 0.105 * std.f32.sin(t * 4.4)
+            grip = 135
+        }
+        5 => {
+            left = actor_mm(-141, -70, 231).add(math.Vec3.Y.scale(0.40 * lift))
+            l = 0.18 + 0.13 * wave
+            right = actor_mm(179, 28, 212).add(math.Vec3.Y.scale(lift))
+            r = 0.38 + 0.11 * wave
+        }
+        6 => {
+            left = actor_mm(-179, -116, 243)
+            l = 0.08
+            right = actor_mm(70, -122, 257).add(math.Vec3.Y.scale(lift))
+            r = 1.17 + 0.12 * wave
+        }
+        7 => {
+            left = actor_mm(-236, -18, 157).add(math.Vec3.Y.scale(lift))
+            l = 0.55 + 0.15 * beat
+            right = actor_mm(131, -279, 159)
+        }
+        8 => { prop.y += 0.33 * lift; grip = 114 }
+        9 => {
+            left = actor_mm(-156, -25, 191).add(math.Vec3.Y.scale(lift * 0.53))
+            l = 0.10 * wave
+            right = actor_mm(126, -49, 209)
+            r = -0.16 + 0.055 * wave
+        }
+        10 => {
+            left = actor_mm(-168, -259, 177)
+            right = actor_mm(117, -112, 239).add(math.Vec3.new(-0.018 * beat, 0.29 * lift, 0.038 * beat))
+            r = -0.08
+        }
+        11 => {
+            left = actor_mm(-168, -271, 165)
+            let sip = std.f32.max(0.0, std.f32.sin(1.1 * t))
+            right = actor_mm(153, -24, 222).add(math.Vec3.new(-0.038 * sip, lift * 0.24 + 0.031 * sip, -0.020 * sip))
+            r = 0.07 * sip
+        }
+        _ => {
+            left = actor_mm(-102, -168, 168)
+            right = actor_mm(274, -90, 189).add(math.Vec3.Y.scale(lift))
+            r = -0.59 - 0.15 * wave
+        }
+    }
+    let q = math.Quat.from_rotation_z(tilt)
+    joints[ACTOR_PROP] = joints[ACTOR_COAT].child(prop, q)
+    if grip != 0 {
+        left = prop.add(q.mul_vec3(actor_mm(-grip, -15, 0)))
+        right = prop.add(q.mul_vec3(actor_mm(grip, -15, 0)))
+        l = tilt
+        r = tilt
+    }
+    actor_arm(mut joints, 0, width, left, l, id == ACTOR_PARTNER)
+    actor_arm(mut joints, 1, width, right, r, id == 7)
+}
+
+/// Each regular has a different blink interval. A second, offset sine keeps the spacing uneven.
+priv fn actor_open(id: i32, t: f32) -> f32 {
+    let period = 3.07 + 0.22 * (id % 5).to_f32()
+    let clock = t + 0.17 * std.f32.sin(t * 0.87) + 0.6
+    let phase = clock - period * std.f32.floor(clock / period)
+    let half: f32 = if id == 1 || id == 11 { 0.153 } else { 0.091 }
+    let k = std.f32.clamp((phase - 0.37).abs() / half, 0.0, 1.0)
+    0.095 + 0.905 * k * k * (3.0 - 2.0 * k)
+}
+
+priv fn actor_expression(mut joints: [ActorJoint], m: ActorModel, t: f32, joy: f32, word: f32, look: math.Vec3) {
+    let s = m.style
+    let face = joints[ACTOR_HEAD]
+    let blink = actor_open(m.id, t)
+    let lid = blink * s.lid * (1.0 - 0.14 * joy.abs())
+    let dart = std.f32.sin(t * 1.9)
+    let glance: f32 = if m.id == 0 || m.id == 5 || m.id == 6 { 0.0045 * dart } else { 0.0013 * dart }
+    let dx = glance + std.f32.clamp(look.x * 0.017, -0.006, 0.006)
+    let dy = std.f32.clamp(look.y * 0.012, -0.004, 0.004)
+    let resting: f32 = match m.id {
+        0 | 6 | 9 => -0.58
+        1 | 7 => -0.21
+        2 | 10 => 0.25
+        3 | 4 => 0.80
+        5 | 11 => 0.0
+        _ => 0.43
+    }
+    let grin = if joy == 0.0 { resting } else { joy }
+    let pondering = (m.id == 5 || m.id == 11) && joy == 0.0
+    let part: f32 = if pondering || (m.id == 3 && joy == 0.0) { 0.011 } else { 0.0 }
+    let open = part + 0.008 + 0.027 * word + 0.014 * std.f32.max(joy, 0.0)
+    let mouth_y: f32 = if m.id == 6 || m.id == 9 { -0.110 } else { -0.096 }
+    let mouth = math.Vec3.new(0.0, mouth_y - open * 0.23, if mouth_y < -0.1 { 0.153 } else { 0.158 })
+    let wide = if pondering { 0.44 + 0.17 * word } else { 1.03 + 0.23 * grin - 0.14 * word }
+    joints[ACTOR_LIP] = face.child(mouth, math.Quat.IDENTITY, math.Vec3.new(wide, open / 0.025, 1.0))
+    // Let the teeth and tongue recede behind the lips when the mouth shuts.
+    let back = std.f32.clamp((0.015 - open) * 1.9, 0.0, 0.018)
+    joints[ACTOR_TEETH] = joints[ACTOR_LIP].child(math.Vec3.new(0.0, 0.0, -back))
+    for side in 0..2u64 {
+        let d: f32 = if side == 0 { -1.0 } else { 1.0 }
+        let eye = face.child(math.Vec3.new(d * 0.074, -0.010, 0.162),
+            math.Quat.from_rotation_y(d * 0.16), math.Vec3.new(1.0, lid, 1.0))
+        let shut = std.f32.clamp((0.36 - blink) * 0.11, 0.0, 0.032)
+        joints[ACTOR_LASH + side] = eye
+        joints[ACTOR_EYE + side] = eye.child(math.Vec3.new(0.0, 0.0, -shut))
+        joints[ACTOR_IRIS + side] = eye.child(math.Vec3.new(dx - 0.004 * d, dy, -shut))
+        let curious: f32 = if side == 0 && (m.id == 2 || m.id == 5 || m.id == 8) { 0.012 } else { 0.0 }
+        let up = 0.048 + 0.007 * joy + 0.006 * word + curious + (s.lid - 0.87) * 0.02
+        let slant = s.slant + (if joy < 0.0 { 0.34 } else if joy > 0.0 { -0.16 } else { 0.0 })
+        let rotation = math.Quat.from_rotation_y(d * 0.16).mul(math.Quat.from_rotation_z(d * slant))
+        joints[ACTOR_BROW + side] = face.child(math.Vec3.new(d * 0.074, up, 0.163), rotation)
+        let smirk: f32 = if (m.id == 2 || m.id == 10) && joy == 0.0 { d * 0.004 } else { 0.0 }
+        let corner = mouth.add(math.Vec3.new(d * 0.033 * wide, 0.0065 * grin + 0.09 * open + smirk, 0.002))
+        let curl = math.Quat.from_rotation_z(d * (grin * 0.55 + smirk * 44.0))
+        joints[ACTOR_SMILE + side] = face.child(corner, curl, math.Vec3.new(wide, 1.0, 1.0))
+    }
+}
+
+priv fn actor_head_scale(s: ActorStyle) -> math.Vec3 {
+    math.Vec3.new(s.face_x.to_f32() / 390.0, s.face_y.to_f32() / 398.0, 1.0)
+}
+
+priv fn actor_pose(mut w: bxr.World, m: ActorModel, slots: [bxr.Entity], at: math.Vec3, eye: math.Vec3,
+    time: f32, talking: bool, joy: f32) {
+    let id = m.id
+    let s = m.style
+    // Performance speed only affects posture and gestures, so the cadence of speech
+    // remains readable when a tired listener answers.
+    let pace: f32 = match id {
+        0 | 4 => 1.17
+        1 | 2 | 8 => 0.82
+        9 | 10 | 11 => 0.69
+        _ => 1.0
+    }
+    let t = time * pace + id.to_f32() * 0.827
+    let couple = id == 7 || id == ACTOR_PARTNER
+    let turn: f32 = if id == 7 { 1.0 } else if id == ACTOR_PARTNER { -1.0 } else { 0.0 }
+    let exchange = std.f32.sin(time * 2.43)
+    let voice: f32 = if !talking { 0.0 } else if couple {
+        std.f32.clamp(0.5 + 2.1 * turn * exchange, 0.0, 1.0)
+    } else { 1.0 }
+    let phrase = voice * (0.5 + 0.5 * std.f32.sin(t * 6.8))
+    let word = voice * (0.5 + 0.32 * std.f32.sin(time * 21.0 + t) + 0.18 * std.f32.sin(time * 29.0))
+    let breath = std.f32.sin(t * 2.1)
+    let sway = std.f32.sin(t * 1.32)
+    let height = s.shoulder.to_f32() * 0.001
+    let toward = eye.sub(at.add(math.Vec3.Y.scale(height + 0.287)))
+    let yaw = std.f32.atan2(toward.x, std.f32.max(0.05, toward.z))
+    let pitch = -std.f32.atan2(toward.y, std.f32.max(0.05, math.Vec3.new(toward.x, 0.0, toward.z).length()))
+    let twist = 0.177 * turn + std.f32.clamp(yaw * 0.36, -0.30, 0.30)
+    let joints = [ActorJoint {}; 23]
+    joints[ACTOR_FEET] = ActorJoint { pos: at, rot: math.Quat.from_rotation_y(twist) }
+    // Pull the near shoulder back a little when turning, keeping the cuffs clear of the counter.
+    let set_back = 0.016 + 0.055 * twist.abs()
+    let offset = math.Vec3.new(0.012 * sway, height + 0.006 * breath + 0.006 * phrase, 0.008 * phrase - set_back)
+    let lean = math.Quat.from_euler(.Yxz, 0.034 * breath, 0.023 + 0.021 * phrase, -0.019 * sway)
+    joints[ACTOR_COAT] = joints[ACTOR_FEET].child(offset, lean)
+    // Aim the trousers from the planted shoes to the moving hem. Long coats cover
+    // more of each leg, so the last visible part bends toward the lower hem.
+    let hem = offset.add(lean.mul_vec3(actor_mm(0, -403 - actor_tail(id), 0)))
+    joints[ACTOR_LEGS] = joints[ACTOR_FEET].child(math.Vec3.ZERO, math.Quat.from_rotation_arc(math.Vec3.Y, hem))
+    let aside = turn * (0.27 + 0.36 * std.f32.max(0.0, -turn * exchange))
+    let sleepy: f32 = if id == 1 || id == 11 { 0.061 } else { 0.0 }
+    let tilt: f32 = if id == 0 { 0.065 } else if id == 2 || id == 5 { -0.084 } else { 0.0 }
+    let nod = (0.029 + sleepy) * breath + sleepy - 0.057 * joy + 0.045 * phrase
+    let chin: f32 = if id == 2 { -0.064 } else if id == 6 || id == 10 { 0.067 } else { 0.0 }
+    let rot = math.Quat.from_euler(.Yxz, aside + std.f32.clamp(yaw * 0.86, -0.98, 0.98) + 0.029 * sway,
+        std.f32.clamp(pitch * 0.76, -0.34, 0.45) + nod + chin, tilt + 0.046 * std.f32.sin(t * 1.63))
+    let shape = actor_head_scale(s)
+    let head = joints[ACTOR_COAT].child(actor_mm(0, 287, 28))
+    joints[ACTOR_HEAD] = ActorJoint { pos: head.pos, rot, scale: shape }
+    let look = rot.conjugate().mul_vec3(eye.sub(head.pos).normalize_or_zero())
+    actor_expression(mut joints, m, t, joy, word, look)
+    actor_gesture(mut joints, id, s.width, t, phrase, joy)
+    for i in 0..m.pieces.len() {
+        let p = m.pieces[i]
+        let joint = joints[p.bone]
+        let e = slots[i]
+        w.set_pos(e, joint.pos.add(joint.rot.mul_vec3(p.pos.mul(joint.scale))))
+        w.set_rot(e, joint.rot.mul(p.rot))
+        w.set_scale(e, joint.scale.mul(p.size))
+    }
+}
+
+priv fn actor_dress(mut w: bxr.World, c: Cast, m: ActorModel, start: u64) -> u64 {
+    for i in 0..m.pieces.len() {
+        let p = m.pieces[i]
+        let look = c.looks[p.shape]
+        let e = c.slots[start + i]
+        w.set_look(e, look.mesh, look.mat)
+        w.set_color(e, p.color)
+        w.set_param(e, p.radius)
+        if start + i >= c.visible { w.set_shown(e, true) }
+    }
+    start + m.pieces.len()
+}
+
+/// Selects a customer or hides the cast for an empty counter. Floor position is in metres.
+/// The customer's front is +Z. Time is absolute seconds, mood is -1, 0 or +1.
+fn Cast.pose(mut c: Cast, mut w: bxr.World, who: i32, at: math.Vec3, eye: math.Vec3, time: f32, talking: bool, mood: i32) {
+    let selected: i32 = if who >= 0 && who < 12 { who } else { -1 }
+    if selected != c.active {
+        let n: u64 = 0
+        if selected >= 0 { n = actor_dress(mut w, c, c.models[selected.to_u64()], 0) }
+        if selected == 7 { n = actor_dress(mut w, c, c.models[ACTOR_PARTNER.to_u64()], n) }
+        for i in n..c.visible { w.set_shown(c.slots[i], false) }
+        c.visible = n
+        c.active = selected
+    }
+    if selected < 0 { return }
+    let joy = std.f32.clamp(mood.to_f32(), -1.0, 1.0)
+    let gap = if selected == 7 { math.Vec3.X.scale(0.27) } else { math.Vec3.ZERO }
+    let i = selected.to_u64()
+    let first = c.models[i].pieces.len()
+    actor_pose(mut w, c.models[i], c.slots.view_of()[0..first], at.sub(gap), eye, time, talking, joy)
+    if selected == 7 {
+        actor_pose(mut w, c.models[ACTOR_PARTNER.to_u64()], c.slots.view_of()[first..c.visible],
+            at.add(gap), eye, time, talking, joy)
+    }
+}
+
+/// Wardrobe order follows the customer IDs, with a separate design for the second partner.
+priv fn actor_style(id: i32) -> ActorStyle {
+    match id {
+        0 => ActorStyle {
+            shoulder: 1085, width: 356, face_y: 388
+            skin: 0xffad7b, flush: 0xec7257, hair: 0x71321e, light: 0xb95b32, eye: 0x66331f
+            coat: 0x16499c, trim: 0xffab1f, pants: 0x292448, shoe: 0x3989cb, slant: -0.26
+        }
+        1 => ActorStyle {
+            shoulder: 1160, width: 389, face_x: 398, face_y: 403
+            skin: 0xba613e, flush: 0xb93748, hair: 0x341b25, light: 0x643433, eye: 0x60261b
+            coat: 0x149f91, trim: 0xff5271, pants: 0x303965, shoe: 0x288d95, lid: 0.74, slant: -0.17
+        }
+        2 => ActorStyle {
+            shoulder: 1240, width: 359, face_x: 351, face_y: 435
+            skin: 0xf5ab7c, flush: 0xda6f57, hair: 0x291925, light: 0x56354a, eye: 0x224957
+            coat: 0xbc7a40, trim: 0x911434, pants: 0x47324a, shoe: 0x522637, lid: 0.78, slant: 0.09
+        }
+        3 => ActorStyle {
+            shoulder: 1175, width: 427, face_x: 410, face_y: 395
+            skin: 0x89422a, flush: 0x943339, hair: 0x24192b, light: 0x553248, eye: 0x693021
+            coat: 0x94256f, trim: 0x23c7c2, pants: 0x264d78, shoe: 0xd23956, slant: 0.09
+        }
+        4 => ActorStyle {
+            shoulder: 1110, width: 379, face_x: 407, face_y: 385
+            skin: 0xf1a457, flush: 0xd55f4a, hair: 0x2a1a43, light: 0x66327a, eye: 0x165670
+            coat: 0x4732a9, trim: 0x79e436, pants: 0x282646, shoe: 0x49bf7e, slant: 0.19
+        }
+        5 => ActorStyle {
+            shoulder: 1135, width: 364, face_x: 383, face_y: 404
+            skin: 0xffbf91, flush: 0xef7965, hair: 0xb5321b, light: 0xff7032, eye: 0x195d4f
+            coat: 0xad53c3, trim: 0xffb731, pants: 0x5d3079, shoe: 0xed623e, slant: -0.06
+        }
+        6 => ActorStyle {
+            shoulder: 1198, width: 419, face_x: 377, face_y: 415
+            skin: 0xc87442, flush: 0xc34d3a, hair: 0x472533, light: 0xab8381, eye: 0x4e3b1f
+            coat: 0x6a753c, trim: 0xcd522f, pants: 0x593b38, shoe: 0x46273a, lid: 0.94, slant: 0.23
+        }
+        7 => ActorStyle {
+            shoulder: 1122, width: 339, face_x: 371, face_y: 399
+            skin: 0x9e4d32, flush: 0xa72948, hair: 0x2b1c34, light: 0x673857, eye: 0x5d3023
+            coat: 0xf23b54, trim: 0xffb328, pants: 0x542958, shoe: 0xa72458, lid: 0.92, slant: 0.15
+        }
+        8 => ActorStyle {
+            shoulder: 1190, width: 373, face_x: 367, face_y: 416
+            skin: 0xe39769, flush: 0xd45654, hair: 0xaf9ca3, light: 0xffe7cc, eye: 0x174050
+            coat: 0x24476a, trim: 0x32bdac, pants: 0x2e233e, shoe: 0x223952, lid: 0.81
+        }
+        9 => ActorStyle {
+            shoulder: 1107, width: 412, face_x: 398, face_y: 407
+            skin: 0xfdad82, flush: 0xe36958, hair: 0xb9a399, light: 0xffe5be, eye: 0x275171
+            coat: 0x29628b, trim: 0xf8b348, pants: 0x75553d, shoe: 0x5d3529, lid: 0.79, slant: -0.17
+        }
+        10 => ActorStyle {
+            shoulder: 1232, width: 417, face_x: 370, face_y: 429
+            skin: 0xa35639, flush: 0xac413d, hair: 0x1c102d, light: 0x43305b, eye: 0x197881
+            coat: 0x242449, trim: 0x8d274d, pants: 0x201933, shoe: 0x241932, lid: 0.68, slant: 0.18
+        }
+        11 => ActorStyle {
+            shoulder: 1107, width: 387, face_x: 394, face_y: 385
+            skin: 0xdc794d, flush: 0xdd4e60, hair: 0x251737, light: 0x523565, eye: 0x59325e
+            coat: 0x4e3294, trim: 0xf55e34, pants: 0x294777, shoe: 0x862f76, lid: 0.67, slant: -0.13
+        }
+        _ => ActorStyle {
+            shoulder: 1200, width: 364, face_x: 357, face_y: 401
+            skin: 0xffb284, flush: 0xe76f59, hair: 0xba6724, light: 0xffb447, eye: 0x285775
+            coat: 0x125881, trim: 0xfaa434, pants: 0x302e54, shoe: 0x473b65, slant: -0.13
+        }
+    }
+}
+
+priv fn actor_face(mut m: ActorModel) {
+    let s = m.style
+    let id = m.id
+    let brows = if id == 8 || id == 9 { 0x574044 } else { s.hair }
+    let lip = if id == 1 || id == 5 || id == 7 || id == 8 || id == 11 { 0x861832 } else { 0x2c1018 }
+    for i in 0..2u64 {
+        let d: i32 = if i == 0 { -1 } else { 1 }
+        m.anchor(ACTOR_HEAD)
+        if id != 5 && id != 8 {
+            m.oval(s.skin, d * 193, -31, 0, 68, 96, 77, -d * 15)
+            m.oval(s.flush, d * 203, -32, 21, 43, 60, 35, -d * 15)
+        }
+        m.ink(s.flush, d * 109, -58, 150, 51, 23, 6, d * 8, d * 27, 9)
+        if id == 0 || id == 4 || id == 5 || id == ACTOR_PARTNER {
+            m.oval(brows, d * 96, -52, 160, 6, 7, 4)
+            m.oval(brows, d * 113, -58, 153, 7, 7, 4)
+            m.oval(brows, d * 117, -49, 150, 6, 6, 6)
+        }
+        m.anchor(ACTOR_LASH + i)
+        m.ink(0x140d17, 0, 3, 2, 76, 81, 14)
+        m.anchor(ACTOR_EYE + i)
+        m.ink(ACTOR_PAPER, 0, 0, 5, 72, 74, 16)
+        if id == 5 || id == 7 || id == 8 {
+            m.ink(0x170b16, d * 31, 22, 7, 34, 9, 7, d * 31)
+        }
+        m.anchor(ACTOR_IRIS + i)
+        m.ink(0x100b15, 0, 2, 11, 55, 69, 12)
+        m.ink(s.eye, 0, -4, 14, 48, 57, 12)
+        m.ink(0x0d0710, 0, 4, 18, 44, 54, 13)
+        let tired = id == 1 || id == 11
+        m.ink(0xffffff, -9, if tired { 9 } else { 15 }, 24, 14, 15, 6)
+        m.ink(0xffe5bc, 10, -12, 23, 6, 6, 5)
+        if tired {
+            m.anchor(ACTOR_EYE + i)
+            m.oval(s.skin, 0, 33, 10, 84, 32, 29, -d * 8)
+            m.ink(0x150b14, d * 5, 19, 21, 85, 9, 10, -d * 6)
+        }
+        m.anchor(ACTOR_BROW + i)
+        let weight: i32 = if id == 3 || id == 6 || id == 9 { 25 } else { 16 }
+        m.oval(brows, -d * 6, 1, 0, 62, weight, 15, d * 6)
+        m.oval(brows, d * 22, -1, -3, 36, weight - 4, 11, -d * 19, d * 11)
+        m.anchor(ACTOR_SMILE + i)
+        m.ink(lip, 0, 0, 0, 30, 8, 9)
+    }
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_FACE, s.skin, 0, 0, 0, 390, 398, 330)
+    let nose: i32 = if id == 2 || id == 6 || id == 9 { 55 } else { 38 }
+    m.oval(s.flush, 0, -49, 167, nose, nose - 8, 35)
+    m.anchor(ACTOR_LIP)
+    m.ink(lip, 0, 0, 0, 77, 29, 12)
+    m.ink(0x200818, 0, 1, 2, 69, 23, 13)
+    m.anchor(ACTOR_TEETH)
+    m.ink(0xc63448, 0, -6, 8, 36, 9, 4)
+    m.ink(ACTOR_PAPER, 0, 8, 7, 45, 5, 6)
+}
+
+priv fn actor_legs(mut m: ActorModel) {
+    let s = m.style
+    let id = m.id
+    let top = s.shoulder - 344 - actor_tail(m.id)
+    let leg = (s.width - 50) / 2
+    let hip = (s.width - 23) / 4
+    let trainer = id <= 1 || id == 3 || id == 4 || id == 5 || id == 11 || id == ACTOR_PARTNER
+    let boot = id == 6 || id == 7 || id == 10
+    let hem = if trainer { ACTOR_PAPER } else { 0x201527 }
+    let cuff = if boot { 247i32 } else { 161i32 }
+    m.anchor(ACTOR_LEGS)
+    m.box(s.pants, 0, top - 36, 0, s.width - 51, 169, 190, 71)
+    for side in 0..2u64 {
+        let d: i32 = if side == 0 { -1 } else { 1 }
+        let z = if side == 0 { 26 } else { -26 }
+        m.anchor(ACTOR_LEGS, d * hip, top / 2 + 61, z / 2, d * 3, d * 7, d * 2)
+        m.rod(s.pants, 0, 0, 0, leg, top - 88, 192, 30)
+        m.rod(s.pants, 0, cuff - 61 - top / 2, 0, leg + 10, 54, 198, 14)
+        if id == 1 || id == 4 {
+            m.box(s.trim, d * (leg / 2 - 3), 0, 8, 12, top - 107, 27, 6)
+        }
+        if id == 3 || id == 6 {
+            m.box(s.pants, d * (leg / 2 - 2), 56, 9, 66, 165, 156, 27)
+            m.box(s.pants, d * (leg / 2 + 25), 102, 9, 34, 61, 151, 15)
+        }
+        m.anchor(ACTOR_FEET, d * (hip + 18), 0, z, 0, d * 9)
+        m.rod(hem, 0, 22, 36, 171, 44, 283, 13)
+        m.part(ACTOR_CLOTH, s.shoe, 0, 79, 27, 166, 107, 265)
+        m.box(s.shoe, 0, 108, -19, 154, 109, 151, 43)
+        if trainer {
+            m.oval(ACTOR_PAPER, 0, 66, 117, 159, 78, 133)
+            for k in 0..3i32 { m.box(ACTOR_PAPER, 0, 144 - k * 14, 62 + k * 18, 97, 14, 14, 6, d * 3) }
+            m.box(s.trim, d * 79, 83, 4, 14, 41, 66, 7, 0, 0, 27)
+        } else if boot {
+            m.rod(s.shoe, 0, 145, -11, leg + 21, 194, 217, 41)
+            m.rod(hem, 0, 210, -11, leg + 30, 47, 224, 18)
+            m.box(ACTOR_GOLD, d * 32, 206, 93, 35, 27, 15, 5)
+        } else {
+            m.box(s.shoe, 0, 121, 58, 155, 39, 57, 18, 0, 0, 19)
+            m.box(ACTOR_GOLD, 0, 134, 73, 52, 14, 16, 7)
+        }
+    }
+}
+
+priv fn actor_tail(id: i32) -> i32 {
+    if id == 10 { 264 } else if id == 2 { 163 } else { 0 }
+}
+
+priv fn actor_clothes(mut m: ActorModel) {
+    let s = m.style
+    let width = s.width
+    actor_legs(mut m)
+    m.anchor(ACTOR_COAT)
+    m.rod(s.skin, 0, 86, 13, 147, 170, 143, 27)
+    let tail = actor_tail(m.id)
+    m.box(s.coat, 0, -178 - tail / 2, 0, width, 513 + tail, 255, 91)
+    m.box(s.coat, 0, -403 - tail, 0, width - 21, 74, 247, 29)
+    m.rod(s.trim, 0, 61, 13, 246, 90, 221, 38)
+    actor_outfit(mut m)
+    for side in 0..2u64 { actor_sleeve(mut m, side) }
+}
+
+priv fn actor_sleeve(mut m: ActorModel, side: u64) {
+    let s = m.style
+    let id = m.id
+    let d: i32 = if side == 0 { -1 } else { 1 }
+    let plaid = id == 6
+    let base = if plaid { s.trim } else { s.coat }
+    let broad: i32 = if id == 3 || id == 11 { 15 } else if id == 7 || id == ACTOR_PARTNER { -17 } else { 0 }
+    m.anchor(ACTOR_SLEEVE + side)
+    m.rod(base, 0, -111, 0, 146 + broad, 351, 167 + broad, 65)
+    if id == 0 || id == 1 || id == 3 || id == 4 || id == ACTOR_PARTNER || plaid {
+        let stripe = if plaid { 0x633239 } else { s.trim }
+        m.rod(stripe, 0, -101, 0, 151 + broad, if id == 3 { 87 } else { 42 }, 171 + broad, 9)
+        m.rod(ACTOR_PAPER, 0, -137, 0, 153 + broad, 16, 173 + broad, 7)
+    }
+    m.anchor(ACTOR_CUFF + side)
+    m.rod(base, 0, -93, 0, 143 + broad, 304, 154 + broad, 62)
+    let cuff = if id == 2 || id == 8 || id == 7 || id == 5 { ACTOR_PAPER } else { s.trim }
+    m.rod(cuff, 0, -179, 0, 136 + broad, 57, 136 + broad, 23)
+    if id == 7 || id == 5 || id == 1 {
+        m.rod(cuff, 0, -149, 0, 150, 49, 160, 22)
+    }
+    if id == 11 || id == 3 || id == 4 || id == ACTOR_PARTNER {
+        m.rod(cuff, 0, -61, 0, 147 + broad, 38, 158 + broad, 9)
+    }
+    let glove = if id == 8 { 0xfff0d5 } else if id == 10 { 0x261932 } else { s.skin }
+    let point = (id == 5 || id == 6 || id == 2) && side == 1
+    let palm = (side == 0 && id == 7) || (side == 1 && (id == 3 || id == ACTOR_PARTNER))
+    m.anchor(ACTOR_HAND + side)
+    m.oval(glove, 0, 0, 0, 114, 124, 113)
+    if palm {
+        for j in 0..3i32 {
+            m.rod(glove, d * (j - 1) * 34, 54 - j * 3, 8, 37, 91 - j * 6, 41, 18, d * (1 - j) * 11, 0, 8)
+        }
+        m.rod(glove, -d * 54, 5, 26, 41, 77, 45, 20, d * 52)
+    } else {
+        for j in 0..3i32 { m.oval(glove, -d * 14, 17 - j * 23, 41, 82 - j * 7, 34, 37, d * 3) }
+        m.oval(glove, -d * 29, 39, 33, 76, 41, 41, -d * 30)
+        if point { m.rod(glove, -28, 64, 16, 37, if id == 6 { 131 } else { 105 }, 38, 18, 13) }
+    }
+}
+
+/// Open front with a band of jersey underneath. The edge colour supplies the piping.
+priv fn actor_jacket(mut m: ActorModel, shirt: u32, edge: u32, gap: i32 = 64) {
+    let s = m.style
+    let tail = actor_tail(m.id)
+    m.box(shirt, 0, -163 - tail / 2, 120, 2 * gap + 34, 460 + tail, 34, 17)
+    for d in [-1i32, 1] {
+        let panel = s.width / 2 - gap
+        m.box(s.coat, d * (gap + panel / 2), -165 - tail / 2, 107, panel + 30, 454 + tail, 86, 41, 0, d * 9)
+        m.box(edge, d * gap, -166 - tail / 2, 145, 12, 441 + tail, 16, 6)
+    }
+}
+
+priv fn actor_lapels(mut m: ActorModel, tint: u32, spread: i32) {
+    for d in [-1i32, 1] {
+        m.box(tint, d * 95, -49, 153, 61, 208, 37, 17, -d * spread, d * 8)
+        m.box(tint, d * 121, 20, 146, 94, 62, 38, 17, d * 30, d * 14)
+    }
+}
+
+priv fn actor_pin(mut m: ActorModel, x: i32, y: i32, z: i32) {
+    m.oval(ACTOR_GOLD, x, y, z, 52, 52, 16)
+    for d in [-1i32, 1] { m.ink(0x1f1220, x + d * 9, y + 5, z + 8, 5, 10, 6) }
+    for d in [-1i32, 1] { m.ink(0x291019, x + d * 6, y - 8, z + 8, 17, 5, 6, d * 28) }
+}
+
+/// The details that identify a regular sit above the counter line.
+priv fn actor_outfit(mut m: ActorModel) {
+    let s = m.style
+    let c = s.coat
+    let a = s.trim
+    match m.id {
+        0 | 11 => {
+            actor_jacket(mut m, a, ACTOR_PAPER, 58)
+            for d in [-1i32, 1] {
+                m.oval(a, d * 88, 57, 68, 157, 107, 188, d * 17, d * 14)
+                m.box(ACTOR_PAPER, d * 29, -48, 141, 9, 178, 15, 4, d * 3)
+                m.rod(ACTOR_GOLD, d * 24, -139, 144, 15, 33, 17, 5)
+                m.box(0x252348, d * 118, -285, 152, 77, 23, 11, 5, -d * 39)
+            }
+            if m.id == 0 {
+                m.oval(0xd32843, -107, -66, 153, 41, 41, 14)
+            } else {
+                actor_moon(mut m, -116, -27, 155, c)
+                for k in 0..3i32 { m.box(ACTOR_PAPER, 0, -197 - k * 39, 137, 108, 19, 8, 4) }
+            }
+        }
+        1 => {
+            actor_jacket(mut m, 0xff727f, 0xffe8cb, 53)
+            for d in [-1i32, 1] {
+                m.box(ACTOR_PAPER, d * 111, -49, 148, 148, 42, 23, 10, d * 29)
+                m.box(a, d * 111, -12, 147, 148, 35, 22, 10, d * 29)
+            }
+            // Nylon sling, buckle, flap and the kid's yellow smiley button.
+            m.box(0x58365e, 53, -115, 168, 49, 459, 27, 13, -29)
+            m.box(ACTOR_GOLD, 123, 8, 184, 68, 44, 17, 8, -29)
+            m.box(0x774f66, 123, 8, 193, 47, 21, 6, 3, -29)
+            m.box(0x522645, -102, -339, 152, 251, 164, 110, 38, -7)
+            m.box(0x922f54, -102, -311, 191, 250, 111, 57, 27, -7)
+            actor_pin(mut m, -174, -298, 223)
+            m.box(ACTOR_GOLD, -95, -355, 220, 55, 38, 13, 6, -7)
+        }
+        2 => {
+            actor_jacket(mut m, 0x2b1d2a, 0x75402a)
+            actor_lapels(mut m, 0xe49a52, 23)
+            m.rod(a, 0, 77, 36, 294, 89, 242, 39, -7)
+            m.box(a, -36, -101, 159, 94, 349, 46, 22, -9)
+            m.box(0x6b102b, 41, -2, 166, 93, 175, 37, 17, 28)
+            for k in 0..3i32 { m.box(ACTOR_GOLD, -58 - k * 2, -212 - k * 13, 182, 90, 6, 6, 3, -9) }
+        }
+        3 => {
+            m.box(a, 0, -111, 124, 377, 122, 24, 12)
+            m.box(ACTOR_PAPER, 0, -42, 125, 371, 22, 25, 11)
+            m.box(0xfa5230, 0, -195, 127, 355, 58, 20, 10)
+            m.box(0x562056, 0, -169, 140, 16, 480, 12, 5)
+            m.box(ACTOR_GOLD, 0, -41, 151, 27, 44, 13, 6)
+            for d in [-1i32, 1] {
+                m.oval(ACTOR_GOLD, d * 41, 5, 152, 124, 14, 17, d * 49)
+            }
+            m.box(0x2a1c36, 119, -296, 144, 117, 73, 58, 18, -9)
+            m.box(0x9cc482, 119, -286, 173, 84, 27, 7, 3, -9)
+            for k in 0..2i32 { m.oval(ACTOR_ROSE, 94 + k * 20, -311 - k * 4, 174, 10, 10, 5) }
+        }
+        4 => {
+            // Pixel emblem and the offset inserts of a pullover shell.
+            m.box(0x251846, 0, -58, 122, 292, 175, 28, 14)
+            for d in [-1i32, 1] {
+                m.box(a, d * 113, -26, 137, 181, 35, 17, 8, d * 37)
+                m.box(ACTOR_MINT, d * 113, -65, 137, 181, 18, 16, 7, d * 37)
+            }
+            for j in 0..3i32 { m.box(a, 17 - 17 * j, -17 - 24 * j, 143, 41, 26, 9, 3) }
+            m.box(0x261948, 0, -311, 116, 244, 125, 50, 24)
+            m.box(a, 0, -273, 142, 202, 11, 8, 4)
+        }
+        5 => {
+            actor_jacket(mut m, a, 0x782777, 71)
+            for j in 0..6i32 { m.box(ACTOR_PAPER, 0, 19 - j * 62, 138, 135, 23, 8, 4) }
+            actor_lapels(mut m, 0xc87be6, 25)
+            for d in [-1i32, 1] {
+                m.box(0x9343b1, d * 124, -200, 145, 84, 91, 25, 12, 0, d * 11)
+                m.box(0xe698e4, d * 124, -171, 156, 89, 33, 22, 11, 0, d * 11)
+                m.oval(ACTOR_GOLD, d * 124, -171, 167, 15, 15, 8)
+            }
+        }
+        6 => {
+            actor_jacket(mut m, a, 0x404929, 57)
+            for j in 0..4i32 { m.box(0x6c2932, 0, 14 - j * 96, 136, 107, 22, 10, 5) }
+            for d in [-1i32, 1] {
+                m.box(0x7a3230, d * 32, -157, 140, 17, 428, 7, 3)
+                m.box(0xcda751, d * 32, -157, 144, 5, 431, 5, 2)
+                m.box(0x556034, d * 130, -86, 152, 113, 128, 45, 20)
+                m.box(0x98a34e, d * 130, -43, 176, 117, 51, 21, 10)
+                m.oval(0xe2b768, d * 130, -44, 190, 18, 18, 11)
+            }
+            m.box(ACTOR_GOLD, 103, -27, 169, 13, 122, 14, 6, -4)
+            m.box(ACTOR_ROSE, 108, 32, 169, 15, 21, 15, 7)
+        }
+        7 => {
+            actor_jacket(mut m, 0x38236a, 0xa01c40, 47)
+            actor_lapels(mut m, 0xff645e, 22)
+            m.box(a, 0, -290, 127, 301, 56, 38, 17)
+            m.box(0x682642, 0, -290, 153, 78, 67, 16, 8)
+            m.oval(a, -101, -51, 174, 40, 40, 16)
+        }
+        8 => {
+            actor_jacket(mut m, 0x621f52, a, 69)
+            m.rod(a, 0, 63, 26, 241, 89, 214, 38)
+            for k in 0..3i32 {
+                m.box(ACTOR_GOLD, 0, -47 - k * 63, 151, 129, 12, 12, 6)
+                for d in [-1i32, 1] { m.oval(ACTOR_GOLD, d * 59, -47 - k * 63, 154, 24, 24, 14) }
+            }
+            for i in -5i32..=5i32 { m.oval(ACTOR_PAPER, i * 21, -14 + i * i * 3, 151 - i * i, 27, 27, 29) }
+        }
+        9 => {
+            actor_jacket(mut m, a, 0x152e53, 84)
+            for k in 0..2i32 {
+                for d in [-1i32, 1] {
+                    m.box(0x88422b, d * 39, -143 - k * 103, 140, 61, 61, 9, 4, 45)
+                    m.box(0xffdfa1, d * 39, -143 - k * 103, 147, 37, 37, 7, 3, 45)
+                }
+            }
+            for d in [-1i32, 1] {
+                m.box(ACTOR_PAPER, d * 56, 13, 134, 72, 134, 31, 14, d * 36)
+                m.oval(0x952b39, d * 37, -43, 158, 88, 61, 48, d * 13)
+            }
+            m.box(0x5a2135, 0, -43, 179, 41, 49, 32, 14)
+        }
+        10 => {
+            actor_jacket(mut m, 0x351e44, c, 47)
+            for d in [-1i32, 1] {
+                m.box(0x34325a, d * 140, 51, 65, 125, 217, 144, 43, d * 27, d * 32)
+                m.box(0x393c6a, d * 109, -55, 155, 88, 264, 54, 26, -d * 32, d * 12)
+                for k in 0..2i32 { m.oval(ACTOR_GOLD, d * 95, -177 - k * 74, 153, 29, 29, 17) }
+            }
+            m.rod(a, 0, 74, 42, 291, 95, 258, 44, 7)
+            m.box(0x671236, 33, 24, 154, 117, 184, 42, 21, -36)
+            m.box(0x211832, 0, -333, 131, 339, 51, 40, 19)
+        }
+        _ => {
+            for k in 0..3i32 { m.box(a, 0, -49 - k * 134, 114, 327, 68, 48, 22) }
+            for d in [-1i32, 1] { m.box(ACTOR_PAPER, d * 53, 26, 129, 68, 103, 48, 22, -d * 34) }
+            m.box(ACTOR_PAPER, 0, -38, 137, 29, 115, 19, 9)
+            m.oval(c, 0, -62, 146, 13, 13, 6)
+        }
+    }
+}
+
+priv fn actor_moon(mut m: ActorModel, x: i32, y: i32, z: i32, back: u32) {
+    m.oval(ACTOR_GOLD, x, y, z, 72, 72, 15)
+    m.oval(back, x + 12, y + 10, z + 7, 63, 62, 15)
+    m.ink(ACTOR_PAPER, x + 21, y - 4, z + 16, 18, 5, 6)
+    m.ink(ACTOR_PAPER, x + 21, y - 4, z + 16, 5, 22, 6)
+}
+
+priv fn actor_snapback(mut m: ActorModel) {
+    let h = m.style.hair
+    let lit = m.style.light
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, h, 0, 38, -44, 410, 357, 315)
+    for i in [-1i32, 1] {
+        m.oval(h, i * 167, 79, 80, 78, 220, 120, i * 11)
+        m.oval(h, i * 112, 124, 117, 189, 110, 130, i * 34)
+        m.oval(h, i * 55, 125, 148, 155, 75, 110, i * 34)
+        m.oval(lit, i * 64, 107, 193, 61, 10, 9, i * 37)
+    }
+    m.anchor(ACTOR_HEAD, 0, 166, -16, 6, 0, -3)
+    m.oval(0x1f47c1, 0, 17, 0, 443, 236, 416)
+    m.rod(0x193aa2, 0, -20, 0, 441, 62, 414, 21)
+    m.oval(0x163491, 0, -40, -180, 385, 48, 312)
+    m.rod(ACTOR_GOLD, 0, 136, 0, 48, 25, 48, 10)
+    m.oval(h, 0, -14, 200, 182, 98, 43)
+    m.box(ACTOR_GOLD, 0, -31, 221, 196, 30, 14, 7)
+    for k in 0..5i32 { m.oval(0x53262b, -57 + 19 * k, -31, 229, 10, 10, 5) }
+    m.box(0x264796, 57, -31, 230, 24, 37, 13, 6)
+    // A tiny ghost patch above the cap strap hints at his choice of movie.
+    m.anchor(ACTOR_HEAD, 98, 249, 143, -12, 27, -42)
+    m.oval(ACTOR_PAPER, 0, 0, 0, 68, 72, 24)
+    for i in -1i32..=1i32 { m.oval(ACTOR_PAPER, 21 * i, -26, 0, 27, 33, 22) }
+    for d in [-1i32, 1] { m.ink(0x1b1234, d * 12, 4, 12, 10, 17, 4) }
+}
+
+priv fn actor_card(mut m: ActorModel) {
+    m.anchor(ACTOR_PROP)
+    m.box(0xffedd0, 0, 0, 14, 203, 123, 14, 6)
+    m.box(ACTOR_ROSE, 0, 42, 20, 192, 22, 5, 2)
+    m.box(0x1c90bd, -42, -7, 23, 46, 53, 4, 2)
+    m.ink(ACTOR_PAPER, -42, -2, 25, 21, 22, 4)
+    m.ink(ACTOR_PAPER, -42, -24, 25, 36, 22, 4)
+    for j in 0..3i32 { m.box(0x473659, 28, 10 - j * 14, 23, 59 - j * 8, 6, 4, 2) }
+}
+
+priv fn actor_hoops(mut m: ActorModel) {
+    m.anchor(ACTOR_HEAD)
+    for d in [-1i32, 1] {
+        m.oval(ACTOR_GOLD, d * 208, -62, 38, 26, 26, 23)
+        m.hoop(ACTOR_GOLD, d * 212, -107, 38, 67, 94, d * 19)
+    }
+}
+
+priv fn actor_bun(mut m: ActorModel) {
+    let h = m.style.hair
+    let light = m.style.light
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, h, 0, 76, -48, 425, 365, 353)
+    m.oval(h, 0, 135, 6, 442, 244, 366)
+    // A loose pineapple bun held with a scalloped, soft elastic.
+    m.anchor(ACTOR_HEAD, -51, 194, -21, 12)
+    m.oval(0xdb364c, 0, 24, 0, 311, 106, 277)
+    for i in -2i32..=2i32 {
+        m.oval(0xff5864, i * 55, 32, 118 - i * i * 10, 80, 73, 88, -i * 12)
+    }
+    m.oval(h, 0, 111, 0, 273, 202, 235)
+    for i in -2i32..=2i32 {
+        m.oval(if i == 0 { light } else { h }, i * 57, 136 - i * i * 10, 46 - i * i * 12, 127, 143, 155, i * 21)
+    }
+    m.anchor(ACTOR_HEAD)
+    for d in [-1i32, 1] {
+        m.oval(h, d * 177, 54, 75, 76, 173, 99, d * 12)
+        m.oval(h, d * 164, 99, 92, 101, 131, 147, d * 21)
+        m.oval(light, d * 181, 62, 136, 14, 58, 15, d * 13)
+    }
+    m.oval(h, 67, 146, 105, 245, 116, 164, -15)
+    m.oval(light, 86, 157, 178, 75, 13, 18, -13, 13)
+    m.oval(h, -75, 139, 111, 204, 115, 151, 12)
+    m.oval(h, -109, 104, 140, 81, 89, 88)
+    m.oval(light, -92, 109, 179, 32, 17, 17, -32)
+    actor_hoops(mut m)
+}
+
+priv fn actor_drink(mut m: ActorModel, soda: bool) {
+    let side: i32 = if soda { 1 } else { -1 }
+    let top = if soda { 0x723076 } else { 0x412439 }
+    m.anchor(if soda { ACTOR_HAND + 1 } else { ACTOR_HAND }, -side * 51, 5, -11)
+    m.rod(ACTOR_PAPER, 0, 0, 0, 103, 161, 103, 7)
+    m.rod(if soda { 0x25bfc2 } else { 0xcf4b31 }, 0, 4, 0, 109, 77, 109, 4)
+    m.rod(top, 0, 82, 0, 123, 16, 123, 5)
+    m.rod(top, 0, 93, 0, 105, 17, 105, 6)
+    m.oval(ACTOR_PAPER, -side * 23, 3, 49, 38, 46, 9, 0, -side * 21)
+    m.oval(if soda { 0xe94082 } else { 0x742b20 }, -side * 23, 4, 55, 16, 28, 7, -26)
+    if soda {
+        m.rod(ACTOR_ROSE, -3, 125, 0, 14, 84, 14, 6, -6)
+        m.rod(ACTOR_ROSE, -22, 178, 0, 14, 52, 14, 6, 56)
+        for j in 0..3i32 { m.rod(ACTOR_PAPER, -5 + 2 * j, 112 + 20 * j, 0, 16, 8, 16, 3, -6) }
+    } else {
+        m.box(top, 0, 104, 31, 29, 9, 12, 4)
+    }
+}
+
+/// Most spectacles sit just proud of the lashes. The late returner's are ovals,
+/// low enough on the nose to peer over.
+priv fn actor_specs(mut m: ActorModel, tint: u32, low: bool = false) {
+    let y: i32 = if low { -54 } else { -8 }
+    let width: i32 = if low { 102 } else { 135 }
+    let height: i32 = if low { 67 } else { 120 }
+    m.anchor(ACTOR_HEAD)
+    m.box(tint, 0, y + 7, 211, 180 - width, 13, 18, 6)
+    for d in [-1i32, 1] {
+        m.hoop(tint, d * 79, y, 201, width, height, d * 10)
+        m.box(tint, d * (79 + width / 2 + 9), y + 6, 185, 38, 13, 17, 6, 0, d * 28)
+        m.box(tint, d * 177, y + 13, 104, 14, 15, 193, 7, 0, -d * 10, 5)
+        m.oval(ACTOR_GOLD, d * (80 + width / 2), y + 7, 192, 12, 11, 11)
+        m.ink(ACTOR_PAPER, d * 79 - 30, y + height / 2 - 12, 206 + d * 5, 17, 5, 7, 29, d * 10)
+    }
+}
+
+priv fn actor_beret(mut m: ActorModel) {
+    let h = m.style.hair
+    let light = m.style.light
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, h, 0, 37, -57, 413, 347, 315)
+    for d in [-1i32, 1] {
+        m.oval(h, d * 174, 68, 64, 71, 192, 116, d * 13)
+        m.oval(h, d * 24, -79, 167, 62, 17, 20, -d * 19, d * 12)
+    }
+    m.oval(h, 0, -162, 115, 92, 83, 55)
+    m.oval(h, 0, -151, 143, 44, 56, 24)
+    m.oval(h, -52, 120, 109, 302, 113, 156, 12)
+    m.oval(h, 116, 119, 105, 154, 125, 145, -18)
+    m.oval(light, -83, 112, 185, 121, 12, 12, 14)
+    m.anchor(ACTOR_HEAD, 0, 174, -20, -12)
+    m.rod(0x1b1228, 0, -24, 0, 413, 68, 373, 32)
+    m.oval(0x372641, -28, 26, 1, 498, 151, 416, 6)
+    m.rod(0x23172e, -23, 102, 0, 35, 48, 38, 17, 12)
+    m.box(0xe53746, -150, 13, 164, 47, 45, 25, 8, 43, -37)
+    m.oval(ACTOR_GOLD, -156, 15, 176, 22, 22, 15)
+    actor_specs(mut m, 0x2b1622)
+}
+
+priv fn actor_fade(mut m: ActorModel) {
+    let h = m.style.hair
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, m.style.light, 0, 59, -26, 402, 302, 328)
+    m.part(ACTOR_CLOTH, h, -8, 181, 0, 424, 230, 354, 4)
+    // A bevel, a part cut into the temple, and a single gold sleeper.
+    m.box(h, -10, 156, 126, 368, 129, 108, 49, 4)
+    m.box(m.style.skin, 113, 158, 176, 11, 116, 17, 5, -27, 9, 0)
+    m.box(m.style.skin, 135, 150, 172, 8, 91, 17, 4, -27, 13, 0)
+    m.oval(ACTOR_GOLD, -205, -68, 36, 33, 33, 28)
+    m.hoop(ACTOR_GOLD, -205, -89, 29, 51, 58, -28)
+    m.oval(h, 0, -143, 143, 53, 37, 32)
+}
+
+priv fn actor_phones(mut m: ActorModel) {
+    let h = m.style.hair
+    let a = m.style.trim
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, h, 0, 84, -18, 413, 319, 344)
+    for d in [-1i32, 1] { m.oval(h, d * 172, 77, 66, 85, 191, 131, 14 * d) }
+    for k in -2i32..=2i32 {
+        m.oval(h, k * 49 + 21, 159 - k * 11, 112, 108, 190, 142, -43 + k * 4)
+        m.part(ACTOR_POINT, h, k * 48 - 46, 229 - k * 10, 84, 115, 139, 126, 33)
+    }
+    m.oval(m.style.light, 35, 123, 172, 87, 16, 18, -43)
+    m.oval(m.style.light, 91, 127, 176, 58, 14, 16, -39)
+    // Rigid arch with padded cups, bright concentric plastic rings and a mic on the left.
+    m.anchor(ACTOR_HEAD, 0, 9, -33)
+    m.oval(0x1a1732, 0, 220, -2, 436, 111, 114)
+    for d in [-1i32, 1] {
+        m.box(0x191534, d * 203, 171, 2, 48, 154, 85, 23, 31 * d)
+        m.box(a, d * 221, 103, 7, 29, 158, 69, 14, 12 * d)
+        m.rod(0x261c43, d * 217, -24, 23, 185, 85, 155, 37, 90)
+        m.rod(0x6634bd, d * 255, -24, 23, 162, 63, 143, 23, 90)
+        m.rod(ACTOR_MINT, d * 283, -24, 23, 110, 24, 106, 11, 90)
+        m.rod(0x342366, d * 294, -24, 23, 83, 20, 77, 9, 90)
+    }
+    m.anchor(ACTOR_HEAD)
+    m.box(0x230e37, -201, -82, 118, 19, 19, 194, 9, 0, 16, 26)
+    m.box(0x230e37, -136, -124, 203, 106, 19, 18, 9, 0, -9)
+    m.oval(0x281738, -83, -126, 210, 62, 43, 49)
+    m.oval(ACTOR_ROSE, -79, -124, 232, 16, 16, 11)
+}
+
+priv fn actor_bob(mut m: ActorModel) {
+    let h = m.style.hair
+    let lit = m.style.light
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, h, 0, 24, -56, 450, 455, 369)
+    m.oval(h, 0, 164, -22, 411, 190, 362)
+    for d in [-1i32, 1] {
+        m.oval(h, d * 181, -1, 85, 110, 367, 149, d * 6)
+        m.oval(h, d * 201, -122, 62, 113, 108, 164, d * 7)
+        m.oval(lit, d * 193, 7, 153, 12, 115, 14, d * 3)
+        m.oval(ACTOR_MINT, d * 178, -88, 150, 31, 30, 20)
+        m.box(ACTOR_GOLD, d * 178, -132, 148, 50, 50, 19, 9, 45)
+    }
+    m.oval(h, 54, 158, 111, 276, 126, 178, -19)
+    m.oval(h, -109, 134, 120, 166, 120, 156, 28)
+    m.oval(lit, 34, 179, 195, 87, 15, 11, -18)
+    m.box(ACTOR_MINT, 128, 119, 185, 72, 18, 19, 9, 30, 31)
+    m.box(ACTOR_GOLD, 116, 131, 190, 72, 18, 21, 9, -30, 27)
+}
+
+priv fn actor_field_cap(mut m: ActorModel) {
+    let h = m.style.hair
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, h, 0, 53, -59, 420, 341, 320)
+    for d in [-1i32, 1] {
+        m.oval(h, d * 187, 4, 64, 67, 248, 110, d * 9)
+        m.oval(m.style.light, d * 175, 4, 111, 33, 129, 37, d * 9)
+        m.oval(h, d * 38, -87, 165, 94, 39, 43, -d * 15, d * 13)
+        m.oval(m.style.light, d * 62, -91, 180, 38, 11, 9, -d * 26)
+    }
+    m.anchor(ACTOR_HEAD, 0, 179, -16, -3, 4)
+    m.part(ACTOR_CLOTH, 0x84914d, 0, -10, 0, 453, 176, 389)
+    m.oval(0x4e5b30, 0, -66, 175, 408, 53, 293, 0, 0, -4)
+    m.rod(0x354026, 0, 80, 0, 48, 31, 48, 13)
+    // An embroidered saucer over the bill.
+    m.box(0x393447, 0, 4, 194, 158, 94, 27, 13)
+    m.oval(ACTOR_MINT, 0, 13, 209, 57, 40, 13)
+    m.oval(ACTOR_PAPER, 0, -2, 214, 107, 23, 15)
+    for j in -1i32..=1i32 { m.oval(ACTOR_GOLD, j * 25, -3, 222, 11, 9, 5) }
+    actor_specs(mut m, 0x533328)
+}
+
+priv fn actor_sweep(mut m: ActorModel) {
+    let h = m.style.hair
+    let light = m.style.light
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, h, 0, 63, -50, 418, 338, 354)
+    m.oval(h, 36, 172, -6, 419, 242, 363, 16)
+    for d in [-1i32, 1] {
+        m.oval(h, d * 172, 77, 83, 77, 209, 93, d * 16)
+        m.box(ACTOR_GOLD, d * 206, -92, 43, 58, 58, 28, 10, 45)
+        m.box(0xed3862, d * 206, -92, 61, 31, 31, 17, 5, 45)
+    }
+    m.oval(0xffad37, 0, 109, 28, 394, 103, 303, -5)
+    m.oval(h, 86, 156, 103, 305, 161, 213, 16)
+    m.oval(h, 141, 127, 102, 124, 179, 162, -23)
+    m.oval(h, -5, 165, 125, 186, 124, 137, -34)
+    m.oval(light, 67, 159, 204, 122, 21, 13, 14)
+}
+
+priv fn actor_surfer(mut m: ActorModel) {
+    let h = m.style.hair
+    let light = m.style.light
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, h, 0, 60, -46, 409, 352, 347)
+    for d in [-1i32, 1] {
+        m.oval(h, d * 175, 75, 74, 66, 197, 112, d * 11)
+        m.oval(h, d * 160, 130, 53, 131, 130, 147, d * 28)
+        m.oval(h, d * 160, -75, -64, 118, 214, 138, -d * 12)
+    }
+    for k in -2i32..=2i32 {
+        m.oval(h, k * 66, 190 - k * k * 11, 84, 149, 153, 160, -26)
+    }
+    m.oval(light, 66, 144, 138, 235, 100, 92, -27)
+    m.oval(h, -98, 132, 135, 180, 103, 97, 21)
+    m.oval(light, -88, 100, 171, 37, 98, 43, 28)
+}
+
+priv fn actor_silver(mut m: ActorModel) {
+    let h = m.style.hair
+    let light = m.style.light
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, h, 0, 36, -50, 454, 404, 373)
+    for d in [-1i32, 1] {
+        m.oval(h, d * 182, 25, 59, 95, 306, 169, d * 6)
+        m.oval(light, d * 178, 31, 128, 28, 174, 36, d * 9)
+        m.oval(ACTOR_PAPER, d * 183, -104, 120, 39, 39, 45)
+        m.oval(ACTOR_GOLD, d * 183, -78, 125, 23, 23, 38)
+    }
+    m.oval(h, 0, 156, -22, 408, 203, 361, -4)
+    m.oval(light, 76, 158, 116, 251, 128, 176, -24)
+    m.oval(h, -117, 129, 109, 161, 121, 157, 24)
+    m.oval(light, -111, 133, 186, 89, 15, 14, 19, -5)
+    m.box(0x0d695f, 136, 129, 183, 79, 17, 23, 8, 22, 24)
+    actor_specs(mut m, 0x00646b)
+    for d in [-1i32, 1] { m.box(0x00646b, d * 137, 28, 196, 47, 18, 18, 9, d * 33) }
+}
+
+priv fn actor_whiskers(mut m: ActorModel) {
+    let h = m.style.hair
+    let light = m.style.light
+    m.anchor(ACTOR_HEAD)
+    // A receding hairline, swept-over wisps, and a soft salt-and-pepper beard.
+    m.part(ACTOR_CLOTH, h, 0, 5, -93, 399, 332, 190)
+    for d in [-1i32, 1] {
+        m.oval(h, d * 186, 41, 11, 96, 227, 169, d * 11)
+        m.oval(light, d * 185, 58, 60, 66, 185, 92, d * 16)
+        m.oval(h, d * 133, -111, 74, 88, 219, 92, -d * 39)
+        m.oval(light, d * 48, -85, 163, 111, 37, 52, -d * 12, d * 9)
+        m.oval(h, d * 53, -172, 103, 144, 119, 117, d * 12)
+    }
+    m.oval(h, 0, -179, 91, 178, 145, 149)
+    m.oval(light, 0, -175, 149, 96, 78, 52)
+    m.oval(h, -91, 161, 76, 206, 48, 96, 13)
+    m.oval(light, -40, 186, 68, 145, 36, 66, -12)
+    actor_specs(mut m, 0x633c25, true)
+}
+
+priv fn actor_fedora(mut m: ActorModel) {
+    let h = m.style.hair
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, h, 0, -8, -61, 408, 328, 324)
+    for d in [-1i32, 1] { m.oval(h, d * 173, 4, 80, 77, 217, 89, d * 6) }
+    m.oval(h, 107, 96, 91, 154, 84, 130, -37)
+    m.oval(h, 117, 65, 137, 41, 111, 46, 29)
+    m.anchor(ACTOR_HEAD, 0, 137, -9, -6, 0, 3)
+    m.rod(0x20162e, 0, -15, 0, 582, 37, 503, 18)
+    m.rod(0x322844, 0, 68, 0, 427, 187, 387, 54)
+    m.rod(0x6f1742, 0, 30, 0, 436, 67, 395, 15)
+    m.box(ACTOR_GOLD, -117, 35, 168, 41, 41, 22, 8, 45, -33)
+    m.box(0x183850, -123, 35, 178, 23, 23, 13, 5, 45, -33)
+    m.oval(0x22132f, 0, 157, 0, 250, 25, 146)
+}
+
+priv fn actor_watchcap(mut m: ActorModel) {
+    let h = m.style.hair
+    m.anchor(ACTOR_HEAD)
+    m.part(ACTOR_CLOTH, h, 0, 51, -52, 419, 359, 343)
+    for d in [-1i32, 1] {
+        m.oval(h, d * 175, 62, 75, 84, 214, 113, d * 11)
+        m.oval(h, d * 76, 114, 111, 221, 101, 174, -d * 15)
+        for k in 0..4i32 {
+            m.oval(h, d * (182 - k * 8), -107 - k * 53, 65 + k * 15, 89, 119, 96, d * (if k % 2 == 0 { 28 } else { -27 }))
+        }
+        m.rod(ACTOR_GOLD, d * 160, -293, 118, 68, 37, 76, 13)
+        m.oval(h, d * 171, -333, 129, 63, 85, 81, d * 22)
+        m.oval(ACTOR_MINT, d * 208, -66, 53, 27, 27, 27)
+    }
+    m.anchor(ACTOR_HEAD, 0, 153, -22, 5)
+    m.oval(0x8a3f94, 0, 24, -33, 461, 309, 422)
+    m.rod(0x733284, 0, 0, 0, 462, 121, 421, 50)
+    for k in -4i32..=4i32 {
+        m.box(0x9648a0, k * 40, 3, 202 - 4 * k * k, 11, 61, 22, 5, 0, k * 10)
+    }
+    m.box(0x362656, 0, -3, 210, 108, 79, 24, 11)
+    actor_moon(mut m, -1, 1, 224, 0x362656)
+}
+
+priv fn actor_hair(mut m: ActorModel) {
+    match m.id {
+        0 => actor_snapback(mut m)
+        1 => actor_bun(mut m)
+        2 => actor_beret(mut m)
+        3 => actor_fade(mut m)
+        4 => actor_phones(mut m)
+        5 => actor_bob(mut m)
+        6 => actor_field_cap(mut m)
+        7 => actor_sweep(mut m)
+        8 => actor_silver(mut m)
+        9 => actor_whiskers(mut m)
+        10 => actor_fedora(mut m)
+        11 => actor_watchcap(mut m)
+        _ => actor_surfer(mut m)
+    }
+}
+
+/// A ticket from a repertory cinema.
+priv fn actor_ticket(mut m: ActorModel) {
+    m.anchor(ACTOR_HAND, 34, 38, 2, 12)
+    m.box(0xfabc5d, 0, 0, 0, 92, 184, 14, 6)
+    m.box(0x7d2137, 0, 29, 8, 73, 106, 7, 3)
+    m.hoop(ACTOR_PAPER, 0, 39, 13, 51, 51)
+    m.oval(ACTOR_PAPER, 0, 39, 14, 14, 14, 6)
+    m.box(ACTOR_PAPER, 0, -3, 13, 52, 7, 4, 2)
+    for k in -2i32..=2i32 { m.box(0x502137, 16 * k, -49, 8, 8, 4, 4, 2) }
+}
+
+/// One reel is nearly bare. This is part of the costume and cannot intercept the tape picker.
+priv fn actor_cassette(mut m: ActorModel) {
+    m.anchor(ACTOR_HAND, 102, 40, 11, 3)
+    m.box(0x191728, 0, 0, 0, 222, 126, 34, 9)
+    m.box(0x3c3548, 0, 48, 17, 218, 19, 8, 4)
+    m.box(0x302b3b, 0, -51, 17, 197, 14, 7, 3)
+    for d in [-1i32, 1] {
+        m.box(0x605469, d * 61, -4, 17, 71, 69, 11, 5)
+        m.oval(ACTOR_PAPER, d * 61, -4, 23, 62, 62, 9)
+        if d == 1 { m.oval(0x281f37, d * 61, -4, 28, 58, 58, 8) }
+        m.oval(ACTOR_PAPER, d * 61, -4, 32, 26, 26, 7)
+        m.oval(0x1b152b, d * 61, -4, 35, 15, 15, 6)
+    }
+    m.box(ACTOR_PAPER, 0, -4, 19, 44, 59, 7, 3)
+    m.box(ACTOR_ROSE, 0, 14, 23, 44, 13, 5, 2)
+    for k in 0..2i32 { m.box(0x4a3463, 0, -3 - k * 12, 23, 32, 6, 4, 2) }
+}
+
+priv fn actor_pad(mut m: ActorModel) {
+    m.anchor(ACTOR_PROP)
+    m.box(0x25213d, 0, 0, 9, 237, 115, 62, 30)
+    for d in [-1i32, 1] { m.oval(0x25213d, d * 89, -9, 15, 109, 135, 64, d * 15) }
+    m.box(0x917bbc, 0, 6, 37, 201, 83, 19, 9)
+    m.box(0x271c3b, -61, 5, 49, 71, 23, 16, 8)
+    m.box(0x271c3b, -61, 5, 49, 23, 70, 16, 8)
+    m.oval(0x150f29, -61, 5, 57, 21, 21, 7)
+    m.oval(ACTOR_ROSE, 43, -3, 50, 35, 35, 19)
+    m.oval(ACTOR_GOLD, 71, 18, 50, 34, 34, 19)
+    for d in [-1i32, 1] { m.oval(0x28203d, d * 11, -18, 48, 20, 10, 7, 24) }
+    m.box(ACTOR_MINT, 0, 22, 47, 35, 12, 8, 4)
+}
+
+priv fn actor_chips(mut m: ActorModel) {
+    let colors = [0x22cbaau32, 0x5254f6, 0xb238c4, 0xf03738, 0xfcb51e]
+    for i in 0..5u64 {
+        let n = i.to_i32()
+        m.anchor(ACTOR_HAND, 14, -12, n * 7 - 8, 48 - 23 * n)
+        m.box(ACTOR_PAPER, 0, 74, 0, 70, 204, 10, 5)
+        m.box(colors[i], 0, 129, 6, 62, 83, 6, 3)
+        m.box(colors[i], 0, 62, 6, 62, 39, 6, 3)
+    }
+}
+
+priv fn actor_notes(mut m: ActorModel) {
+    m.anchor(ACTOR_HAND, 71, 21, -2, 2)
+    m.box(0x422732, 0, 0, 0, 158, 197, 26, 11)
+    m.box(0xffd985, 0, 0, 13, 148, 190, 10, 5)
+    for k in -2i32..=2i32 {
+        m.hoop(0x53443b, k * 28, 95, 0, 45, 42, 77)
+        m.box(0xe5a568, 0, k * 27, 19, 136, 4, 4, 2)
+    }
+    m.box(0x97392c, 0, 27, 22, 102, 7, 6, 3, -29)
+    m.box(0x97392c, 21, -16, 22, 64, 7, 6, 3, 43)
+    m.oval(ACTOR_ROSE, -45, 51, 26, 31, 31, 9)
+    m.oval(0x174954, 43, 3, 26, 39, 39, 9)
+    m.oval(0x452636, 1, -37, 26, 22, 22, 9)
+    m.box(0x452636, 22, -73, 22, 63, 8, 5, 2)
+}
+
+/// Gilt slipcase with individually punched holes on the reel seal.
+priv fn actor_edition(mut m: ActorModel) {
+    m.anchor(ACTOR_PROP)
+    m.box(0x391432, 0, -7, -6, 166, 232, 52, 15)
+    m.box(ACTOR_GOLD, 0, -7, 20, 151, 216, 9, 4)
+    m.box(0x711945, 0, -7, 26, 139, 203, 8, 4)
+    m.oval(ACTOR_GOLD, 0, 22, 29, 112, 112, 16)
+    for k in 0..5i32 {
+        m.anchor(ACTOR_PROP, 0, 22, 37, 72 * k)
+        m.oval(0x55142a, 0, 35, 0, 29, 29, 7)
+    }
+    m.anchor(ACTOR_PROP)
+    m.oval(0x701838, 0, 22, 38, 16, 16, 6)
+    m.box(ACTOR_GOLD, 0, -60, 31, 97, 10, 5, 2)
+    m.box(ACTOR_GOLD, 0, -80, 31, 59, 6, 4, 2)
+}
+
+priv fn actor_receipt(mut m: ActorModel) {
+    m.anchor(ACTOR_HAND, 45, -58, 14, 3)
+    m.box(0xffe4a1, 0, 0, 0, 115, 211, 10, 5)
+    m.box(0xffc571, 0, -145, 12, 115, 87, 10, 5, 0, 0, -17)
+    m.box(0xffe4a1, 0, -215, 15, 115, 73, 10, 5, 0, 0, 14)
+    for i in 0..4i32 { m.box(0x704552, 0, 88 - 20 * i, 6, 86 - 12 * i, 7, 5, 2) }
+    m.box(0xb72138, 0, -49, 7, 97, 42, 7, 3, 13)
+    m.box(0xffe3a9, 0, -49, 11, 83, 28, 6, 3, 13)
+    for i in -1i32..=1i32 { m.box(0xb72138, 19 * i, -49 + 4 * i, 16, 10, 20, 5, 2, 13) }
+    m.anchor(ACTOR_HAND + 1, -38, 40, 9)
+    for k in 0..2i32 { m.rod(ACTOR_GOLD, -8 * k, 22 * k, 0, 72, 21, 72, 8) }
+}
+
+priv fn actor_letter(mut m: ActorModel) {
+    m.anchor(ACTOR_HAND + 1, -68, 21, -18, 5)
+    m.box(0xd49b6b, 0, 0, 0, 191, 118, 22, 10)
+    m.box(0xffdda1, 0, 0, 10, 188, 115, 10, 5)
+    for d in [-1i32, 1] { m.box(0xb9764e, d * 46, 24, 16, 105, 6, 6, 3, d * 29) }
+    m.oval(0x931332, 0, -8, 23, 53, 55, 17)
+    m.hoop(0xe1383f, 0, -8, 32, 40, 40)
+    m.box(ACTOR_GOLD, 0, -8, 33, 12, 12, 5, 2, 45)
+}
+
+priv fn actor_props(mut m: ActorModel) {
+    match m.id {
+        0 => actor_card(mut m)
+        1 | 11 => actor_drink(mut m, m.id == 11)
+        2 => actor_ticket(mut m)
+        3 => actor_cassette(mut m)
+        4 => actor_pad(mut m)
+        5 => actor_chips(mut m)
+        6 => actor_notes(mut m)
+        8 => actor_edition(mut m)
+        9 => actor_receipt(mut m)
+        10 => actor_letter(mut m)
+        _ => {}
+    }
+}
+
+test "regulars share a fixed pool and stay inside the unculled XR budget" {
+    let w = bxr.World.new()
+    let c = Cast.new(mut w)
+    let count = w.count()
+    assert count > 0 && count <= 1800
+    let at = math.Vec3.new(-0.1, 0.0, -1.35)
+    let eye = math.Vec3.new(0.0, 1.54, 0.5)
+    let input: Vec<f32> = Vec.filled(bxr.abi.IN_WORDS, 0.0)
+    let f = bxr.input.Frame.decode(input)
+    f.view_count = 1
+    f.views[0] = bxr.input.View {
+        view: math.Mat4.from_translation(math.Vec3.new(0.0, -1.0, -2.0))
+        proj: math.Mat4.perspective_rh_no(1.4, 1.45, 0.05, 18.0)
+    }
+    let out: Vec<u32> = Vec.filled(bxr.abi.OUT_WORDS, 0)
+    let inst: Vec<f32> = Vec.filled(bxr.abi.INSTANCE_STRIDE * count, 0.0)
+    let draws: Vec<u32> = Vec.filled(bxr.abi.DRAW_STRIDE * 16, 0)
+    let events: Vec<u32> = Vec.filled(bxr.abi.EVENT_STRIDE, 0)
+    let env: Vec<f32> = Vec.filled(bxr.abi.ENV_WORDS, 0.0)
+    for pass in 0..2u64 {
+        let before = std.perf.heap_allocs()
+        for id in -1i32..=12i32 {
+            w.begin()
+            c.pose(mut w, id, at, eye, 4.3 + pass.to_f32(), pass == 1, id % 3 - 1)
+            w.finish(f, mut out, mut inst, mut draws, mut events, mut env)
+            assert w.count() == count && w.dropped() == 0
+            assert out[bxr.abi.OUT_DRAWS] <= 12 && out[bxr.abi.OUT_TRIANGLES] <= 35000
+            assert out[bxr.abi.OUT_CULLED] == 0 && out[bxr.abi.OUT_EVENTS] == 0
+            let visible = out[bxr.abi.OUT_INSTANCES].to_u64()
+            assert visible == c.visible
+            if id < 0 || id >= 12 { assert visible == 0 } else {
+                assert visible >= c.models[id.to_u64()].pieces.len()
+                if id == 7 { assert visible == c.models[7].pieces.len() + c.models[12].pieces.len() }
+                // A gesture or an accessory should never consume the player's selection ray.
+                assert w.pick(eye, at.add(math.Vec3.Y.scale(1.4)).sub(eye).normalize_or_zero(), 3.0) is .None
+            }
+        }
+        if pass == 1 { assert std.perf.heap_allocs() == before }
+    }
+}
+
+test "regulars follow the supplied floor anchor and leave no partner behind" {
+    let w = bxr.World.new()
+    let c = Cast.new(mut w)
+    let at = actor_mm(-100, 0, -1350)
+    let eye = actor_mm(0, 1540, 500)
+    let shift = actor_mm(2100, 85, -550)
+    for e in c.slots { assert !w.shown(e) && !w.pickable(e) }
+    c.pose(mut w, 7, at, eye, 1.4, true, 0)
+    let positions: Vec<math.Vec3> = []
+    for e in c.slots { positions.push(w.pos(e)) }
+    c.pose(mut w, 7, at.add(shift), eye.add(shift), 1.4, true, 0)
+    for i in 0..c.visible {
+        assert w.pos(c.slots[i]).distance(positions[i].add(shift)) < 0.0001
+    }
+    c.pose(mut w, 0, at, eye, 1.4, false, 0)
+    for i in 0..c.slots.len() { assert w.shown(c.slots[i]) == (i < c.models[0].pieces.len()) }
+    c.pose(mut w, -1, at, eye, 1.5, false, 0)
+    for e in c.slots { assert !w.shown(e) }
+}
+
+test "regulars blink, change expression and take turns speaking" {
+    let w = bxr.World.new()
+    let c = Cast.new(mut w)
+    let at = actor_mm(-100, 0, -1350)
+    let eye = actor_mm(0, 1540, 500)
+    for id in 0..=ACTOR_PARTNER.to_u64() {
+        let second = id == ACTOR_PARTNER.to_u64()
+        let who = if second { 7 } else { id.to_i32() }
+        let start = if second { c.models[7].pieces.len() } else { 0 }
+        let mouth = c.slots[0]
+        let iris = c.slots[0]
+        for i in 0..c.models[id].pieces.len() {
+            let bone = c.models[id].pieces[i].bone
+            if bone == ACTOR_LIP { mouth = c.slots[start + i] }
+            if bone == ACTOR_IRIS { iris = c.slots[start + i] }
+        }
+        c.pose(mut w, who, at, eye, 0.0, false, -1)
+        let frown = w.scale(mouth).x
+        c.pose(mut w, who, at, eye, 0.0, false, 1)
+        assert w.scale(mouth).x > frown
+        c.pose(mut w, who, at, eye, 0.0, false, 0)
+        let resting = w.scale(mouth).y
+        let narrow: f32 = 1.0
+        let wide: f32 = 0.0
+        let spoke = false
+        // Seven seconds covers even the sleepiest regular's blink cycle.
+        for sample in 0..140u64 {
+            let t = sample.to_f32() * 0.05
+            c.pose(mut w, who, at, eye, t, true, 0)
+            narrow = std.f32.min(narrow, w.scale(iris).y)
+            wide = std.f32.max(wide, w.scale(iris).y)
+            if w.scale(mouth).y > resting + 0.005 { spoke = true }
+        }
+        assert spoke && narrow < wide * 0.3
+        if who == 7 {
+            c.pose(mut w, who, at, eye, if second { 0.6 } else { 1.9 }, true, 0)
+            assert (w.scale(mouth).y - resting).abs() < 0.0001
+        }
+    }
+}

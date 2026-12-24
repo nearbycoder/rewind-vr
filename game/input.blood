@@ -1,0 +1,247 @@
+/// One gesture stream for the desktop, tracked fingertips, and both Touch controllers.
+/// Coordinates, proximity, intersection and the prop's transform stay inside the XR world.
+namespace rewind
+
+const PAD_W: f32 = 1.144
+const PAD_H: f32 = 0.858
+
+@derive(Copy)
+struct Probe {
+    start: math.Vec3
+    dir: math.Vec3
+    tip: math.Vec3
+    touch: bool
+    range: f32
+}
+@derive(Copy)
+struct Hit {
+    kind: i32 = Z_NOTHING
+    arg: i32 = -1
+    dist: f32 = 20.0
+    at: math.Vec3 = math.Vec3.ZERO
+    normal: math.Vec3 = math.Vec3.Z
+    near: bool = false
+    xy: math.Vec2 = math.Vec2.ZERO
+}
+
+fn Probe.new(f: bxr.input.Frame, a: bxr.interact.Actor, assist: bool) -> Probe {
+    if f.mode == bxr.abi.MODE_FLAT {
+        let proj = f.views[0].proj
+        let d = v(f.desktop.cursor.x/proj.x_axis.x,f.desktop.cursor.y/proj.y_axis.y,-1.0)
+        return Probe { start: f.head.pos, dir: f.head.rot.mul_vec3(d).normalize_or_zero(), tip: f.head.pos, touch: false, range: 7.8 }
+    }
+    Probe { start: a.aim.pos, dir: a.aim.forward(), tip: a.tip, touch: true, range: if assist { 7.8 } else { 1.6 } }
+}
+
+fn Hit.test(mut h: Hit, q: Probe, p: bxr.input.Pose, size: math.Vec3, kind: i32, arg: i32 = 0) {
+    // Most of the shelf can be discarded with a swept sphere test before rotating a ray.
+    let delta = p.pos.sub(q.start)
+    let along = delta.dot(q.dir)
+    let radius2 = size.length_sq()*0.25
+    let maybe = along > -0.1 && along < q.range+1.0 && delta.length_sq()-along*along <= radius2
+    let can_touch = q.touch && p.pos.sub(q.tip).length_sq() < radius2*1.4+0.001
+    if !maybe && !can_touch { return }
+    let shape = bxr.interact.Shape.Box { half: size.scale(0.5) }
+    if can_touch && shape.distance(p,math.Vec3.ONE,q.tip) < 0.012 {
+        let d = p.pos.distance(q.tip)
+        if !h.near || d < h.dist {
+            h.kind = kind
+            h.arg = arg
+            h.dist = d
+            h.at = q.tip
+            h.normal = shape.normal(p,math.Vec3.ONE,q.tip)
+            h.near = true
+        }
+        return
+    }
+    if h.near || !maybe { return }
+    let .Some(d) = shape.raycast(p,math.Vec3.ONE,q.start,q.dir) else { return }
+    if d >= h.dist || d > q.range { return }
+    h.kind = kind
+    h.arg = arg
+    h.dist = d
+    h.at = q.start.add(q.dir.scale(d))
+    h.normal = shape.normal(p,math.Vec3.ONE,h.at)
+}
+
+fn Game.trace(g: Game, w: bxr.World, q: Probe, hand: u64) -> Hit {
+    let h = Hit {}
+    let a = g.store.a
+    if g.tablet {
+        let p = pose(w,g.pad)
+        h.test(q,p,v(PAD_W,PAD_H,0.005),Z_XR_KEY)
+        if h.kind == Z_XR_KEY {
+            let pt = p.rot.conjugate().mul_vec3(h.at.sub(p.pos))
+            h.xy = math.Vec2.new(0.5+pt.x/PAD_W,0.5-pt.y/PAD_H)
+        }
+        return h
+    }
+    if a.realm != 0 {
+        for j in 0..3u64 { h.test(q,clue_pose(j),v(0.45,0.62,0.19),Z_CLUE,j.to_i32()) }
+        return h
+    }
+    let holding = g.held > 0 && g.carrier == hand
+    if !holding && a.phase==P_REQUEST && a.selected < 0 && a.target>=0 && a.mode!=M_NIGHTMARE {
+        for j in 0..3u64 {
+            let id = g.controls[j+7].to_i32()
+            if g.store.valid(id) { h.test(q,pose(w,g.props.picks[j]),v(0.19,0.294,0.057),Z_CASE,id) }
+        }
+    }
+    if g.store.valid(a.selected) {
+        if !holding || g.held != 1 {
+            h.test(q,pose(w,g.props.base),v(0.187,0.287,0.055),Z_BOX,a.selected)
+            if a.hand != H_CLOSED {
+                h.test(q,local(pose(w,g.props.base),-0.18,0.0,0.0),v(0.184,0.288,0.033),Z_BOX,a.selected)
+            }
+        }
+        if !holding && (a.hand == H_OPEN || a.hand == H_OUTSIDE) {
+            let format = g.store.stock[a.selected.to_u64()].format
+            let e = if format == F_GAME { g.props.cart } else if format == F_VHS { g.props.tape } else { g.props.disc }
+            h.test(q,pose(w,e),v(if format==F_VHS { 0.233 } else { 0.144 },0.142,0.06),Z_TAPE,a.selected)
+        }
+    }
+    if a.guest>=0 && a.phase < P_CLOSED { h.test(q,at(-0.085,1.31,-1.45),v(0.61,1.03,0.4),Z_CUSTOMER,a.guest) }
+    for z in g.room.zones {
+        let p = z.where
+        if z.desk { p.pos.y += g.room.level }
+        if z.kind==Z_SHELF {
+            if p.rot.mul_vec3(math.Vec3.Z).dot(q.dir)>0.14 { continue }
+            let state = g.store.stock[z.value.to_u64()].status
+            let slot = state==S_MISPLACED || state==S_BIN || z.value==a.selected
+            h.test(q,p,z.size,if slot { Z_SHELF_SLOT } else { Z_SHELF },z.value)
+        } else { h.test(q,p,z.size,z.kind,z.value) }
+    }
+    h
+}
+
+struct Tools {
+    beam: bxr.interact.Beam
+    grip: bxr.Entity
+    tips: Vec<bxr.Entity>
+    poking: bool = false
+}
+
+fn Tools.new(mut w: bxr.World, k: Kit, look: bxr.interact.Look) -> Tools {
+    let grip = clock_base(mut w,k,bxr.input.Pose.IDENTITY)
+    let start = w.slots()
+    let _ = k.box(mut w,at(0.0,-0.017,0.0,0.0,-0.48),v(0.045,0.111,0.043),INK,0.017)
+    let _ = k.box(mut w,at(0.0,0.021,-0.025,0.0,-0.48),v(0.067,0.052,0.073),NAVY,0.019)
+    let _ = k.lit(mut w,at(0.0,0.049,-0.038,0.0,-0.48),v(0.035,0.003,0.013),GOLD)
+    group_all(mut w,grip,start)
+    let tips = Vec<bxr.Entity>.new()
+    for i in 0..bxr.abi.JOINT_COUNT { tips.push(k.orb(mut w,bxr.input.Pose.IDENTITY,math.Vec3.splat(0.019),if i%5==4 { TEAL } else { COBALT })) }
+    Tools { beam: bxr.interact.Beam.new(mut w, look), grip, tips }
+}
+
+fn Tools.paint(mut tool: Tools, mut w: bxr.World, f: bxr.input.Frame, i: u64, act: bxr.interact.Actor, h: Hit, show: bool) {
+    let bare = show && f.has_joints(i)
+    w.set_shown(tool.grip,show && !bare)
+    if show && !bare { place(mut w,tool.grip,act.grip) }
+    for j in 0..tool.tips.len() {
+        let e = tool.tips[j]
+        w.set_shown(e,bare)
+        if bare {
+            let b = f.joint_pos(i,j)
+            let start = if j==0 || j==1 || j==5 || j==10 || j==15 || j==20 { 0u64 } else { j-1 }
+            let a = f.joint_pos(i,start)
+            w.set_pos(e,a.lerp(b,0.5))
+            w.set_scale(e,v(0.019,0.019,a.distance(b)+0.018))
+            if a.distance(b)>0.0001 { w.set_rot(e,math.Quat.from_rotation_arc(math.Vec3.Z,b.sub(a))) }
+        }
+    }
+    if show && h.kind != Z_NOTHING && !h.near {
+        tool.beam.show(mut w,f.head.pos,act.aim.pos,h.at,h.normal,ink(if act.select.held { GOLD } else { TEAL }),act.select.held)
+    } else { tool.beam.hide(mut w) }
+}
+
+fn Game.point(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
+    let flat = f.mode == bxr.abi.MODE_FLAT
+    let pad = !flat && g.controls[2]>0.5
+    if pad && (!g.tablet || g.controls[12]>0.0 || f.head.pos.distance(w.pos(g.pad))>1.8) {
+        let frame = bxr.input.Pose { pos: f.head.pos, rot: math.Quat.from_rotation_y(bxr.input.heading(f.head)) }
+        place(mut w,g.pad,frame.compose(at(0.0,-0.116,-1.026,0.0,-0.112)))
+    }
+    g.tablet = pad
+    w.set_shown(g.pad,pad)
+    let actors = bxr.interact.actors(g.tracker,f)
+    let a = g.store.a
+    let primary = g.tracker.primary()
+    let order = if flat { 1u64 } else { primary }
+    let edge = 0i32
+    let target = Hit {}
+    g.hover = -1
+    if g.held>0 && (!g.tracker.hands[g.carrier].live || pad || !g.store.valid(a.selected)) { g.held = 0 }
+    for i in 0..2u64 {
+        let act = actors[i]
+        let hand = g.tracker.hands[i]
+        let free = (flat && i==1) || (!flat && act.active && (pad || !g.loco.busy[i]))
+        let q = Probe.new(f,act,g.controls[1]>0.5)
+        let h = if free { g.trace(w,q,i) } else { Hit {} }
+        g.tools[i].paint(mut w,f,i,act,h,free && !flat)
+        let poke = free && h.near && !g.tools[i].poking && !act.grab.held && f.has_joints(i)
+        g.tools[i].poking = h.near
+        if !free { continue }
+        let change = 0i32
+        if hand.menu.down {
+            change = 4
+            g.held = 0
+        } else if g.held>0 && g.carrier==i {
+            let point = q.start.add(q.dir.scale(0.54))
+            g.palm = if flat { bxr.input.Pose { pos: point, rot: f.head.rot } }
+                else { act.grip.compose(at(0.0,0.066,-0.051,0.0,0.74)) }
+            if act.grab.up || !act.grab.held {
+                if !hand.grab.cancelled {
+                    change = 1+g.held
+                    if g.start_kind==Z_BOX && hand.grab.time<0.245 && q.dir.dot(g.start_dir)>0.985 {
+                        change = 1
+                        h.kind = Z_BOX
+                        h.arg = a.selected
+                    }
+                    if g.start_kind==Z_TAPE && hand.grab.time<0.245 && q.dir.dot(g.start_dir)>0.985 {
+                        change = if g.start_open { 0 } else { 1 }
+                        h.kind = Z_TAPE
+                        h.arg = a.selected
+                    }
+                }
+                g.held = 0
+            }
+        } else if edge==0 {
+            let own = h.kind == Z_SHELF && g.store.valid(h.arg) && g.store.stock[h.arg.to_u64()].status==S_SHELF
+            let movable = h.kind==Z_CASE || h.kind==Z_BOX || h.kind==Z_TAPE || own
+            if act.grab.down && movable && g.held==0 && a.phase<P_CLOSED && a.scanned==0 {
+                g.held = if h.kind==Z_TAPE { 2 } else { 1 }
+                g.carrier = i
+                g.start_kind = h.kind
+                g.start_open = a.hand==H_OPEN
+                g.start_dir = q.dir
+                g.palm = if flat { bxr.input.Pose { pos: q.start.add(q.dir.scale(0.54)), rot: f.head.rot } }
+                    else { act.grip.compose(at(0.0,0.066,-0.051,0.0,0.74)) }
+                change = 5
+            } else if act.select.down || act.grab.down || (poke && !movable) { change = 1 }
+        }
+        if change!=0 || (edge==0 && (i==order || target.kind==Z_NOTHING)) {
+            target = h
+            order = i
+            edge = change
+        }
+    }
+    if target.kind == Z_CASE { g.hover = target.arg }
+    g.signal[0] = target.kind.to_f32()
+    g.signal[1] = target.arg.to_f32()
+    g.signal[2] = edge.to_f32()
+    g.signal[3] = target.xy.x
+    g.signal[4] = target.xy.y
+    g.signal[5] = target.dist
+    g.signal[6] = order.to_f32()
+    g.signal[7] = g.held.to_f32()
+    g.signal[8] = if actors[order].select.held { 1.0 } else { 0.0 }
+    g.signal[9] = actors[0].stick.x
+    g.signal[10] = actors[0].stick.y
+    g.signal[11] = if actors[0].select.held || actors[1].select.held { 1.0 } else { 0.0 }
+    g.signal[12] = f.head.pos.x
+    g.signal[13] = f.head.pos.y
+    g.signal[14] = f.head.pos.z
+    g.signal[15] = bxr.input.heading(f.head)
+    g.signal[16] = f.desktop.cursor.x
+    g.signal[17] = f.desktop.cursor.y
+}

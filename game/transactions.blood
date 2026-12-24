@@ -22,6 +22,7 @@ fn Store.act(mut s: Store, op: i32, x: i32, y: i32) -> i32 {
 fn Store.command(mut s: Store, op: i32, x: i32, y: i32) -> i32 {
     let result = s.act(op, x, y)
     s.revision += 1
+    s.stock_revision += 1
     s.note = result
     result
 }

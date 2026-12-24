@@ -275,8 +275,11 @@ const N_UNAVAILABLE: i32 = 89
 const N_WON: i32 = 90
 const N_WRONG_WORLD: i32 = 91
 
+const SEED_INDEX: u64 = 15
 const PATRONS: u64 = 12
 const VERSION: i32 = 4
+const CURSED: [i32; 3] = [2, 0, 5]
+const ANSWERS: [i32; 3] = [2, 0, 1]
 const COSTS: [i32; 12] = [1500, 2450, 2900, 3600, 4900, 9500, 4800, 4200, 6400, 2550, 3250, 1950]
 const YEARS: [i32; 12] = [1988, 1988, 1988, 1988, 1988, 1993, 1997, 1999, 2004, 1988, 1994, 1988]
 const RETAIL: [i32; 5] = [145, 195, 255, 1500, 2300]

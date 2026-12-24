@@ -19,6 +19,8 @@ struct Jacket {
     shell: bxr.Entity
     sticker: bxr.Entity
     zone: u64
+    rack: i32
+    index: u64
     id: i32
 }
 
@@ -57,6 +59,8 @@ struct Room {
     screen: bxr.Entity = NO_ENTITY
     overlay: bxr.Entity = NO_ENTITY
     last_rev: u32 = 0
+    plan_year: i32 = 0
+    plan_mode: i32 = -1
     level: f32 = 0.0
     last_theme: i32 = -1
     last_power: i32 = -1
@@ -221,7 +225,7 @@ fn Room.rack(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion,
             let shell = k.box(mut w,back,v(0.181,0.288,0.056),if j%7==0 { CREAM } else { BLACK })
             let face = k.image(mut w,k.jackets,local(back,0.0,0.0,0.029),0.171,0.271,j%384)
             let sticker = k.image(mut w,k.decals,back.compose(at(0.05,0.09,0.03,0.0,0.0,-0.15)),0.064,0.064,3)
-            r.jackets.push(Jacket { shell, face, sticker, zone: r.zones.len(), id: j })
+            r.jackets.push(Jacket { shell, face, sticker, zone: r.zones.len(), rack: label, index: (rows-row-1)*cols+col, id: j })
             r.zone(Z_SHELF,back,v(0.194,0.305,0.08),j)
         }
     }

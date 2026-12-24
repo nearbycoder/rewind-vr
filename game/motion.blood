@@ -4,11 +4,64 @@ fn tone(theme: i32) -> u32 {
     [0x1748b8u32,0x361863,0x9c143e,0x0a6566,0x8b3c26][limit(theme,0,4).to_u64()]
 }
 
+fn rack_for(genre: i32) -> i32 {
+    [1i32,3,2,4,5,6,2,6,1,8,8,8][genre.to_u64()]
+}
+
+/// Rebuild the display map once per year. Each run starts on its top left and follows the catalog rank.
+fn Room.arrange(mut r: Room, s: Store) {
+    let by_rank = [-1i32; 1536]
+    let all = [-1i32; 1536]
+    let bucket = [-1i32; 1536]
+    let count = 0u64
+    let newest = s.a.year
+    for i in 0..s.titles.len() {
+        let title = s.titles[i]
+        if title.year>newest || title.rank<0 || title.rank>=1536 { continue }
+        by_rank[title.rank.to_u64()] = i.to_i32()
+    }
+    for id in by_rank {
+        if id<0 { continue }
+        all[count] = id
+        count += 1
+    }
+    if count==0 { return }
+    for label in 1..9u64 {
+        let n = 0u64
+        if label==7 {
+            for offset in 0..113u64 {
+                for j in 0..count {
+                    let m = s.titles[all[j].to_u64()]
+                    if m.year == newest-offset.to_i32() && m.kind == F_VHS {
+                        bucket[n] = all[j]
+                        n += 1
+                    }
+                }
+                if n >= 56 { break }
+            }
+        } else {
+            for j in 0..count {
+                if rack_for(s.titles[all[j].to_u64()].genre)==label.to_i32() {
+                    bucket[n] = all[j]
+                    n += 1
+                }
+            }
+        }
+        for i in 0..r.jackets.len() {
+            let j = r.jackets[i]
+            if j.rack!=label.to_i32() { continue }
+            r.jackets[i].id = if n>0 { bucket[j.index%n] } else { all[j.index%count] }
+        }
+    }
+    r.plan_year = newest
+    r.plan_mode = s.a.mode
+}
+
 fn Room.restock(mut r: Room, mut w: bxr.World, s: Store) {
     if s.stock.is_empty() { return }
     let a = s.a
     let now = a.year
-    let count = s.stock.len().to_i32()
+    if r.plan_year!=now || r.plan_mode!=a.mode { r.arrange(s) }
     let promo = if a.promo >= 0 { a.promo } else { 1 }
     let pick = if a.staffpick >= 0 { a.staffpick } else { 0 }
     w.set_param(r.staff,pick.to_f32())
@@ -19,15 +72,7 @@ fn Room.restock(mut r: Room, mut w: bxr.World, s: Store) {
     w.set_shown(r.gate,!expanded)
     for i in 0..r.jackets.len() {
         let j = r.jackets[i]
-        let id = j.id % count
-        // A shop buys only some of the display jackets. The rest are distributor order cards.
-        // Do not advertise tomorrow's movies in a period career.
-        if s.titles[id.to_u64()].year > now && a.mode != M_SANDBOX {
-            for d in 1..s.stock.len() {
-                let next = (j.id + d.to_i32()*7) % count
-                if s.titles[next.to_u64()].year <= now { id = next; break }
-            }
-        }
+        let id = j.id % s.stock.len().to_i32()
         let state = s.stock[id.to_u64()].status
         let out = state == S_RENTED || state >= S_MISSING || id == a.selected
         let empty = state == S_BIN || state == S_MISPLACED
@@ -55,9 +100,9 @@ fn Room.animate(mut r: Room, mut w: bxr.World, s: Store, f: bxr.input.Frame, con
     let dt = f.dt
     let time = f.time
     let lit = a.power != 0
-    if r.last_rev != s.revision {
+    if r.last_rev != s.stock_revision {
         r.restock(mut w,s)
-        r.last_rev = s.revision
+        r.last_rev = s.stock_revision
     }
     if r.last_theme != a.theme || r.last_power != a.power {
         let tint = [GOLD,PINK,0xff7431u32,TEAL,CREAM][limit(a.theme,0,4).to_u64()]
@@ -65,7 +110,7 @@ fn Room.animate(mut r: Room, mut w: bxr.World, s: Store, f: bxr.input.Frame, con
         for e in r.accents { w.set_color(e,ink(tint)); w.set_shown(e,lit) }
         for e in r.lights { w.set_shown(e,lit) }
         for e in r.holiday {
-            w.set_shown(e,a.year%3==0 || a.theme==2 || a.theme==4)
+            w.set_shown(e,a.theme==2 || a.theme==4)
             w.set_param(e,if a.theme==4 { 9.0 } else { 6.0 })
         }
         r.last_theme = a.theme

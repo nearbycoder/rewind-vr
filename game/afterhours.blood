@@ -1,0 +1,146 @@
+/// Miniature movie sets. They use no entities at all before the first cursed rewind.
+namespace rewind
+
+fn clue_pose(j: u64) -> bxr.input.Pose {
+    let side = j.to_f32()-1.0
+    at(30.0+0.79*side,1.23,-1.63+side*side*0.132,-side*0.26)
+}
+
+struct AfterHours {
+    built: [bxr.Entity; 3] = [NO_ENTITY; 3]
+    eyes: Vec<bxr.Entity> = []
+    pupils: Vec<bxr.Entity> = []
+    barrier: bxr.Entity = NO_ENTITY
+    creature: bxr.Entity = NO_ENTITY
+    sweeps: Vec<bxr.Entity> = []
+    current: i32 = 0
+}
+
+fn AfterHours.build(mut r: AfterHours, mut w: bxr.World, k: Kit, level: i32) {
+    let origin = at(30.0,0.0,0.0)
+    let base = clock_base(mut w,k,origin)
+    r.built[(level-1).to_u64()] = base
+    let first = w.slots()
+    let tint = [PINK,GOLD,TEAL][(level-1).to_u64()]
+    let _ = k.box(mut w,local(origin,0.0,-0.052,-1.0),v(12.0,0.1,12.0),BLACK)
+    for i in 0..4u64 {
+        let edge = origin.compose(at(0.0,0.0,0.0,HALF*i.to_f32()))
+        let _ = k.box(mut w,local(edge,0.0,2.8,-4.97),v(10.0,6.1,0.13),0x070518)
+        for side in [-1.0f32,1.0] {
+            let x = side*2.43
+            let _ = k.box(mut w,local(edge,x,1.86,-4.76),v(0.64,4.36,0.26),DARK)
+            let _ = k.lit(mut w,local(edge,x,2.46,-4.60),v(0.062,3.1,0.021),tint)
+        }
+    }
+    let _ = k.box(mut w,local(origin,0.0,4.1,0.0),v(10.0,0.1,10.0),0x0c0b23)
+    let _ = k.image(mut w,k.portal,local(origin,0.0,2.43,-3.3),2.96,1.06,level-1)
+    let _ = k.bloom(mut w,local(origin,0.0,2.22,-3.25),5.8,3.57,tint,0.15)
+    for i in 0..3u64 {
+        let p = clue_pose(i)
+        let _ = k.box(mut w,local(p,0.0,-0.76,-0.06),v(0.405,0.98,0.313),DARK)
+        let _ = k.lit(mut w,local(p,0.0,-0.372,0.104),v(0.39,0.033,0.012),tint)
+        let _ = k.lit(mut w,local(p,0.0,-1.1,0.106),v(0.37,0.009,0.018),tint)
+        let _ = k.box(mut w,p,v(0.516,0.581,0.171),if level==2 { 0x796455 } else { INK },0.022)
+        let _ = k.box(mut w,local(p,0.0,0.057,0.089),v(0.459,0.357,0.022),BLACK,0.009)
+        let _ = k.image(mut w,k.signs,local(p,0.0,-0.197,0.086),0.35,0.086,if level==2 { 30 } else { 18 })
+        if level==1 {
+            r.eyes.push(k.orb(mut w,local(p,0.0,0.058,0.104),v(0.38,0.172,0.038),CREAM))
+            r.pupils.push(k.orb(mut w,local(p,0.0,0.058,0.127),v(0.15,0.15,0.047),0x2c152a))
+        } else if level==2 {
+            let _ = k.lit(mut w,local(p,0.0,0.049,0.114),v(0.311,0.244,0.032),GOLD)
+            let _ = k.box(mut w,local(p,0.0,0.074,0.131),v(0.208,0.012,0.014),INK)
+            let _ = k.box(mut w,local(p,0.0,-0.017,0.131),v(0.157,0.015,0.014),INK)
+            for x in [-0.068f32,0.0,0.068] {
+                let _ = k.box(mut w,local(p,x,0.115,0.132),v(0.012,0.078,0.011),BLACK)
+            }
+            if i!=0 {
+                for j in 0..3u64 {
+                    let x = j.to_f32()*0.079-0.084
+                    let _ = k.box(mut w,p.compose(at(x,0.057,0.149,0.0,0.0,-0.24)),v(0.027,0.367,0.011),0x7c213d)
+                }
+            }
+        } else {
+            let active = i!=1
+            let _ = part(mut w,k.hoop,if active { k.lamp } else { k.paint },p.compose(at(0.0,0.066,0.134,0.0,HALF)),math.Vec3.splat(0.232),if active { TEAL } else { 0x413f5b })
+            let _ = k.box(mut w,local(p,0.0,0.168,0.129),v(0.058,0.082,0.048),BLACK)
+            let _ = part(mut w,k.cube,if active { k.lamp } else { k.paint },local(p,0.0,0.143,0.162),v(0.027,0.115,0.009),if active { TEAL } else { 0x535068 })
+            if active { let _ = k.bloom(mut w,local(p,0.0,0.066,0.16),0.6,0.59,TEAL,0.38) }
+        }
+    }
+    if level==1 {
+        for j in 0..26u64 {
+            let a = j.to_f32()*(PI/13.0)
+            let p = origin.compose(at(0.0,0.0,0.0,a))
+            for row in 0..5u64 {
+                if (j<2 || j>24) && (row==2 || row==3) { continue }
+                let tv = local(p,0.0,0.398+row.to_f32()*0.698,-4.08)
+                let _ = k.box(mut w,tv,v(0.87,0.665,0.389),0x38304b,0.055)
+                let _ = k.image(mut w,if (j+row)%3==0 { k.camera } else { k.video },local(tv,0.0,0.024,0.204),0.78,0.532)
+                let _ = k.lit(mut w,local(tv,0.316,-0.276,0.203),v(0.02,0.02,0.01),PINK)
+            }
+        }
+    } else if level==2 {
+        for side in [-1.0f32,1.0] {
+            let car = local(origin,2.14*side,0.0,-2.7)
+            let _ = k.box(mut w,local(car,0.0,0.524,0.0),v(1.55,0.617,2.71),RED,0.096)
+            let _ = k.box(mut w,local(car,0.0,0.918,-0.159),v(1.312,0.597,1.775),0x273047,0.084)
+            for off in [-0.52f32,0.52] {
+                let lamp = local(car,off,0.595,1.366)
+                let _ = k.lit(mut w,lamp,v(0.36,0.19,0.013),GOLD)
+                let _ = k.bloom(mut w,local(lamp,0.0,0.0,0.022),1.59,1.47,GOLD,0.64)
+                let _ = k.tube(mut w,car.compose(at(off,0.26,0.94,0.0,HALF)),0.44,0.606,BLACK)
+            }
+            let _ = k.lit(mut w,local(origin,1.16*side,0.005,0.0),v(0.093,0.009,8.7),GOLD)
+        }
+        r.barrier = clock_base(mut w,k,local(origin,-1.65,0.889,-2.36))
+        let bar = w.slots()
+        for j in 0..18u64 {
+            let _ = k.box(mut w,local(origin,-1.61+j.to_f32()*0.18,0.889,-2.36),v(0.18,0.159,0.108),if j%2==0 { CREAM } else { RED })
+        }
+        group_all(mut w,r.barrier,bar)
+        r.creature = k.image(mut w,k.decals,local(origin,1.61,2.3,-2.6),2.0,2.0,1)
+    } else {
+        for i in 0..19u64 {
+            let n = i.to_f32()*0.511-4.6
+            let _ = k.lit(mut w,local(origin,n,0.005,0.0),v(0.009,0.009,9.5),INDIGO)
+            let _ = k.lit(mut w,local(origin,0.0,0.005,n),v(9.5,0.009,0.009),INDIGO)
+            let x = if i%2==0 { -2.99f32 } else { 2.99f32 }
+            let _ = k.box(mut w,local(origin,x,1.9,n),v(0.763,3.8,0.423),INDIGO)
+            let light = if i%3==0 { PINK } else { TEAL }
+            let _ = k.lit(mut w,local(origin,x*0.869,2.1,n),v(0.037,3.7,0.092),light)
+            r.sweeps.push(k.lit(mut w,local(origin,0.0,3.79,n),v(4.98,0.028,0.097),light))
+        }
+    }
+    group_all(mut w,base,first)
+}
+
+fn AfterHours.step(mut r: AfterHours, mut w: bxr.World, k: Kit, level: i32, f: bxr.input.Frame) {
+    if r.current != level {
+        if level>0 && r.built[(level-1).to_u64()]==NO_ENTITY { r.build(mut w,k,level) }
+        for i in 0..3u64 {
+            if r.built[i]!=NO_ENTITY { w.set_shown(r.built[i],i.to_i32()+1==level) }
+        }
+        r.current = level
+        w.rig.stand(f.head,if level==0 { station(0).pos } else { v(30.0,0.0,0.0) },0.0)
+    }
+    if level==0 { return }
+    let t = f.time
+    w.env.exposure = 0.58
+    w.env.sky_top = v(0.54,0.25,0.81)
+    if level==1 {
+        for j in 0..3u64 {
+            let blink = if j==2 { 1.0f32 } else { std.f32.clamp((t*0.61+j.to_f32()*0.05)%1.0*9.0-3.0,0.037,1.0) }
+            w.set_scale(r.eyes[j],v(0.373,0.181*blink,0.038))
+            w.set_scale(r.pupils[j],v(0.134,0.147*blink,0.043))
+            let p = local(clue_pose(j),std.f32.sin(t*1.73)*0.082,0.055,0.126).pos
+            w.set_pos(r.pupils[j],p.sub(v(30.0,0.0,0.0)))
+        }
+    } else if level==2 {
+        w.set_rot(r.barrier,math.Quat.from_rotation_z(std.f32.max(0.0,std.f32.sin(t*0.84))*0.265))
+        w.set_pos(r.creature,v(1.517+0.349*std.f32.cos(t*0.57),2.47+0.092*std.f32.sin(t*2.01),-2.6))
+    } else {
+        for i in 0..r.sweeps.len() {
+            w.set_pos(r.sweeps[i],v(0.0,3.79,(t*0.961+i.to_f32()*0.51)%9.68-4.8))
+        }
+    }
+}

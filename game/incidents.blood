@@ -112,7 +112,7 @@ fn Store.resolve(mut s: Store, choice: i32) -> i32 {
 }
 
 fn Store.devices(mut s: Store, op: i32, x: i32) -> i32 {
-    if op == A_POWER { return s.resolve(1) }
+    if op == A_POWER { return if s.a.incident == EV_BLACKOUT { s.resolve(1) } else { N_ALREADY } }
     if op == A_PHONE { s.a.machine = 1; return N_CALLED }
     if op == A_CAMERA { s.a.machine = 2; return N_CAMERA }
     if op == A_POP {
@@ -152,7 +152,7 @@ fn Store.nightmare(mut s: Store, op: i32, x: i32) -> i32 {
     if op == A_FIND {
         if s.a.special >= 0 || s.a.spooky >= 3 || s.a.selected != -1 { return N_BAD_STEP }
         if x != s.a.spooky { return N_WRONG_WORLD }
-        let id = [2i32, 0, 5][s.a.spooky.to_u64()]
+        let id = CURSED[s.a.spooky.to_u64()]
         if !s.valid(id) { return N_NO_ITEM }
         s.acquire(id.to_u64(), F_VHS)
         s.a.special = id
@@ -175,7 +175,7 @@ fn Store.nightmare(mut s: Store, op: i32, x: i32) -> i32 {
         }
         if s.a.watched != 2 || s.a.selected != s.a.special { return N_NEED_REWIND }
         s.a.realm = s.a.spooky + 1
-        s.a.clue = [2i32, 0, 1][s.a.spooky.to_u64()]
+        s.a.clue = ANSWERS[s.a.spooky.to_u64()]
         s.a.motor = 0
         s.a.playing = 0
         return N_WORLD
