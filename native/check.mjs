@@ -46,9 +46,11 @@ function androidBuild(run, dir, bin) {
   mkdirSync(folder)
   const library = join(folder, bin ? 'librewind.so' : 'rewind.o')
   const header = join(folder, 'rewind.h')
-  const cc = bin ? join(bin, 'clang') : join(root, 'native/cc-object.sh')
+  const cc = bin && join(bin, 'clang')
+  const compiler = bin ? { BLOOD_CC: join(root,'native/cc-android.sh'), REWIND_NDK_CC: cc }
+    : { BLOOD_CC: join(root, 'native/cc-object.sh') }
   run('blood', ['build', 'game', '--target', 'android-arm64', '--emit', 'cdylib',
-    '--emit-header', header, '-o', library], { BLOOD_CC: cc })
+    '--emit-header', header, '-o', library], compiler)
   androidElf(library, bin ? 3 : 1)
   const symbols = bin ? run(join(bin, 'llvm-nm'), ['-D', '-g', library]) : run('nm', ['-g', library])
   const exported = [...readFileSync(header, 'utf8').matchAll(/\b((?:bxr|store)_\w+)\(/g)].map(m => m[1])

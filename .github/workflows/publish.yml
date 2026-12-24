@@ -40,12 +40,14 @@ jobs:
       - run: npm run build
       - name: Simulation, art, trailers, catalog, sound and arcade tests
         run: npm test
-      - name: Verify native replay and Android arm64-v8a linking
-        run: |
-          test -d "$ANDROID_NDK_HOME"
-          npm run test:native
       - name: Playtest the production build with Chrome and emulated WebXR
         run: npm run test:e2e
+      - name: Verify native replay and Android arm64-v8a linking
+        if: success() || failure()
+        run: |
+          test -d "$ANDROID_NDK_HOME"
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version
+          npm run test:native
       - name: Verify the release manifest
         run: cd dist && sha256sum --quiet -c SHA256SUMS.txt
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

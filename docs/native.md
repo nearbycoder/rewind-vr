@@ -51,7 +51,7 @@ node native/check.mjs --android --keep
 node --test tests/native/*.test.mjs
 ```
 
-This mode uses NDK Clang for Blood’s real shared-library link and for the C command. The intended outputs under `arm64-v8a/` are `librewind.so`, `rewind.h` and `rewind-smoke`. It checks AArch64 ELF types, dynamic game exports and at least 16 KiB alignment for each load segment. Blood’s native target uses the API 28 ABI. An app’s manifest SDK levels are a separate choice. Check [16 KiB page support](https://developer.android.com/guide/practices/page-sizes) again for all libraries, RELRO, package alignment and runtime behavior before shipping.
+Blood emits Android LLVM modules. [cc-android.sh](../native/cc-android.sh) uses the host’s Clang 19 or newer to compile them. This works around missing rotate intrinsic declarations in Blood 0.0.19 modules on older NDK compilers. NDK Clang links the Android shared library with undefined symbols forbidden and compiles the C command. The intended outputs under `arm64-v8a/` are `librewind.so`, `rewind.h` and `rewind-smoke`. It checks AArch64 ELF types, dynamic game exports and at least 16 KiB alignment for each load segment. Blood’s native target uses the API 28 ABI. An app’s manifest SDK levels are a separate choice. Check [16 KiB page support](https://developer.android.com/guide/practices/page-sizes) again for all libraries, RELRO, package alignment and runtime behavior before shipping.
 
 **Local limit.** This Mac had no configured Android NDK, SDK or adb. A direct link with Apple Clang stopped at missing Android startup objects and runtime libraries. The NDK test skips unless `ANDROID_NDK_HOME` is set. The Android link, emulator and headset runs remain unverified.
 
