@@ -156,19 +156,38 @@ void main() {
   gl_Position = VIEW.viewproj * vec4(world, 1.0);
   v_color = m_color * i_tint;
 #if SHADE == LIT || (SHADE == UNLIT && defined(TEXTURED))
-  // REWIND. The fluorescent banks repeat every 2.75 m. Calculate their pools,
-  // window light and arcade spill once per vertex instead of adding shadow passes.
-  vec2 tile = abs(fract((world.xz - vec2(-4.13,1.45)) / vec2(2.75,3.0) + 0.5) - 0.5);
-  float lamp = max(0.0,1.0 - dot(tile,tile)*2.82);
+  // REWIND. All of the shop's light, once per vertex, so that no pass is spent on shadows. e_lamp holds how bright
+  // each row of ceiling tubes is, from the counter to the street, then lightning and dread. See Room.light in game/motion.blood.
+  highp float row = clamp((1.45 - world.z) / 3.0, 0.0, 3.0);
+  float power = dot(vec4(e_lamp.xyz, e_lamp_color.r), max(vec4(0.0), 1.0 - abs(float(row) - vec4(0.0, 1.0, 2.0, 3.0))));
+  float dread = e_lamp_color.b;
+  // Metres to the nearest fixture. They are long in x.
+  highp vec2 tile = (abs(fract((world.xz - vec2(-4.13,1.45)) / vec2(2.75,3.0) + 0.5) - 0.5)) * vec2(2.75,3.0);
+  float pool = 1.0 / (1.0 + 1.75 * float(tile.x * tile.x * 0.6 + tile.y * tile.y));
   float height = smoothstep(-0.2,2.2,world.y);
-  float dusk = smoothstep(6.0,9.9,-world.z);
-  float aisle = smoothstep(2.9,5.85,abs(world.x));
+  // Corners and the foot of every wall and rack get less.
+  float wall = min(6.0 - abs(world.x), min(3.25 - world.z, world.z + 9.72));
+  float nook = (1.0 - smoothstep(-0.05,1.1,wall)) * (1.0 - smoothstep(0.0,2.9,world.y));
+  float shade = (1.0 - 0.5 * nook) * mix(0.74,1.0,smoothstep(0.0,0.85,world.y));
+  // What does not hang from the ceiling: signs across the street, the arcade, the popcorn machine, the counter's own
+  // lamp, a screen, and the neon that runs along the walls.
+  float street = smoothstep(4.6,9.7,-world.z);
   float violet = max(0.0,1.0-length((world.xz-vec2(5.1,0.3))*vec2(0.31,0.24)));
+  float snack = max(0.0,1.0-length(world.xz-vec2(5.3,-2.3))*0.42);
   float desk = max(0.0,1.0-dot(world.xz+vec2(0.1,0.69),world.xz+vec2(0.1,0.69))*.38);
-  v_lamps = mix(vec3(.48,.46,.64),vec3(.92,.86,1.01),height)
-          + lamp*vec3(.41,.29,.15) - aisle*vec3(.16,.12,.02)
-          + desk*vec3(.36,.25,.065) + violet*vec3(.39,.01,.80)
-          + dusk*vec3(.14,.15,.53);
+  float crt = max(0.0,1.0-length(world.xyz-vec3(-0.8,1.2,-0.45))*0.95);
+  float neon = smoothstep(1.5,0.0,6.0-abs(world.x)) * smoothstep(1.2,2.6,world.y) * smoothstep(3.7,2.9,world.y);
+  float alive = 1.0 - 0.8 * dread;
+  v_lamps = shade * (
+      mix(vec3(.30,.29,.46),vec3(.60,.56,.72),height) * (0.34 + 0.66 * power) * (1.0 - 0.62 * dread)
+    + power * pool * vec3(.80,.63,.40)
+    + street * mix(vec3(.10,.17,.52),vec3(.46,.10,.36),smoothstep(-3.0,3.0,world.x)) * alive
+    + violet * vec3(.42,.03,.86) * alive
+    + snack * vec3(.52,.26,.10) * alive
+    + neon * vec3(.30,.10,.30) * alive)
+    + desk * smoothstep(3.6,1.9,world.y) * mix(vec3(.38,.27,.08),vec3(.30,.13,.04),dread)
+    + crt * vec3(.03,.13,.17)
+    + e_lamp_color.g * (0.25 + 0.75 * smoothstep(-1.0,8.5,-world.z)) * vec3(.55,.72,1.25);
   v_place = world;
 #endif
 #if SHADE == WET
@@ -224,12 +243,12 @@ void main() {
   // Inset a little to keep filter taps on their side of the cell at oblique angles.
   v_uv = a_uv;
 #if defined(TEXTURED) && SHADE == UNLIT
-  if (m_params.w == 42.0 || m_params.w == 44.0 || m_params.w == 45.0) {
+  if (m_params.w == 42.0 || m_params.w == 44.0 || m_params.w == 45.0 || m_params.w == 47.0) {
     highp float cell = floor(i_scale.w + 0.5);
     highp vec2 grid = m_params.yz;
     highp vec2 inset = mix(vec2(0.007), vec2(0.993), vec2(a_uv.x, 1.0 - a_uv.y));
     v_uv = (vec2(mod(cell,grid.x),floor(cell / grid.x)) + inset) / grid;
-  } else if (m_params.w == 43.0) {
+  } else if (m_params.w == 43.0 || m_params.w == 46.0) {
     v_uv = a_uv * m_params.yz;
   }
 #endif
@@ -586,7 +605,61 @@ vec3 tubes(vec3 n, vec3 v, float rough, float f0) {
   strip *= smoothstep(0.04, 0.12, float(r.y));
   float e = 1.0 - clamp(dot(n, v), 0.0, 1.0);
   float f = f0 + (1.0 - f0) * e * e * e * e * e * (1.0 - rough);
-  return vec3(1.0,.92,.74) * strip * f * smoothstep(0.24, 0.8, e_sun.w);
+  highp float row = clamp((1.45 - hit.y) / 3.0 + 0.5, 0.0, 3.99);
+  int r4 = int(row);
+  float on = r4 == 0 ? e_lamp.x : r4 == 1 ? e_lamp.y : r4 == 2 ? e_lamp.z : e_lamp_color.r;
+  return vec3(1.0,.92,.74) * strip * f * on * smoothstep(0.24, 0.8, e_sun.w);
+}
+#endif
+
+#if SHADE == UNLIT && defined(TEXTURED)
+// REWIND. The street through wet glass. Water bends the picture, cars go by, one sign has a bad transformer, and the
+// sky lights up with the thunder. uv runs down from the top left of the picture.
+highp float grain(highp float n) { return fract(sin(n) * 43758.547); }
+highp vec2 drops(highp vec2 uv, highp float t, highp vec2 cells) {
+  highp vec2 g = vec2(uv.x, 1.0 - uv.y) * cells;
+  highp float column = floor(g.x);
+  highp float h = grain(column * 91.7 + cells.x);
+  g.y += t * (0.18 + 0.75 * h * h) + h * 19.0;
+  highp vec2 f = fract(g) - 0.5;
+  highp float n = grain(column * 12.98 + floor(g.y) * 78.23);
+  f.x -= (n - 0.5) * 0.55;
+  highp float bead = smoothstep(0.20, 0.05, length(f * vec2(1.0, 0.8))) * step(0.35, n);
+  // Each one leaves a clear track above it.
+  highp float track = smoothstep(0.07, 0.01, abs(f.x)) * smoothstep(-0.05, 0.4, f.y) * step(0.35, n) * 0.35;
+  return vec2(-f.x, f.y) * (bead + track) / cells;
+}
+vec3 street(highp vec2 uv, highp float t, float flash, float dread) {
+  highp vec2 bent = uv + drops(uv, t, vec2(210.0, 34.0)) * 0.95 + drops(uv + 0.37, t * 0.7, vec2(118.0, 21.0)) * 0.85;
+  vec3 c = textureGrad(u_texture, clamp(bent, 0.003, 0.997), dFdx(uv), dFdy(uv)).rgb;
+  // The sign on the left stutters.
+  highp float beat = floor(t * 11.0);
+  float bad = step(0.16, float(fract(t * 0.071))) + step(0.45, float(grain(beat)));
+  c *= mix(1.0, clamp(bad, 0.35, 1.0), smoothstep(0.075, 0.05, abs(float(bent.x) - 0.46)) * step(abs(float(bent.y) - 0.42), 0.09));
+  // Two lanes, one each way.
+  for (int i = 0; i < 2; i++) {
+    highp float way = i == 0 ? 1.0 : -1.0;
+    highp float every = i == 0 ? 11.0 : 17.0;
+    highp float trip = t / every + float(i) * 0.43;
+    // Not every turn has a car in it.
+    float here = step(0.3, float(grain(floor(trip) + 3.0 * float(i))));
+    highp float x = 0.5 + way * (fract(trip) - 0.5) * 2.6;
+    highp float y = i == 0 ? 0.715 : 0.60;
+    highp vec2 d = (bent - vec2(x, y)) * vec2(2.75, 1.0);
+    highp vec2 body = abs(d - vec2(0.0, -0.035)) - vec2(0.115, 0.035);
+    highp vec2 cabin = abs(d - vec2(-0.012 * way, -0.085)) - vec2(0.062, 0.028);
+    float hull = 1.0 - smoothstep(0.0, 0.012, float(min(max(body.x, body.y), max(cabin.x, cabin.y))));
+    c = mix(c, vec3(.012,.012,.035), hull * here);
+    highp vec2 lamp = d - vec2(0.122 * way, -0.028);
+    highp vec2 tail = d + vec2(0.122 * way, 0.028);
+    highp vec2 cone = lamp * vec2(way, 1.0);
+    float beam = float(smoothstep(0.0, 0.05, cone.x) * smoothstep(0.55, 0.02, cone.x) * smoothstep(0.02 + cone.x * 0.24, 0.0, abs(cone.y - cone.x * 0.10)));
+    float wet = float(smoothstep(0.0, 0.03, lamp.y) * smoothstep(0.26, 0.02, lamp.y));
+    c += here * vec3(1.0,.83,.55) * (float(exp(-dot(lamp, lamp) * 900.0)) * 1.5 + beam * 0.30 + wet * float(exp(-lamp.x * lamp.x * 1500.0)) * 0.42);
+    c += here * vec3(1.0,.08,.14) * (float(exp(-dot(tail, tail) * 1300.0)) + float(smoothstep(0.0, 0.03, tail.y) * smoothstep(0.2, 0.02, tail.y) * exp(-tail.x * tail.x * 1900.0)) * 0.4);
+  }
+  c *= mix(vec3(1.0), vec3(.20,.24,.40), dread);
+  return c + flash * vec3(.42,.50,.78) * float(0.25 + 0.75 * smoothstep(0.6, 0.0, uv.y));
 }
 #endif
 
@@ -647,7 +720,13 @@ void main() {
   c += around(normalize(-v - 0.3 * n), 0.0) * left * (1.0 - past * past * past * past * past);
 #else
 #ifdef TEXTURED
+#if SHADE == UNLIT
+  vec4 texel;
+  if (m_params.w == 47.0) texel = vec4(street(v_uv, e_lamp_color.w, e_lamp_color.g, e_lamp_color.b), 1.0);
+  else texel = texture(u_texture, v_uv);
+#else
   vec4 texel = texture(u_texture, v_uv);
+#endif
   c *= texel.rgb;
   alpha *= texel.a;
 #endif
@@ -740,12 +819,13 @@ void main() {
   if (m_params.w == 44.0) {
     // Printed surfaces darken with the ceiling lights. CRT and control pixels stay readable.
     float level = clamp((e_sun.w - 0.10)*1.12,0.04,1.0);
-    c *= mix(vec3(.025,.045,.14),clamp(v_lamps,vec3(.3),vec3(1.18)), level);
+    c *= mix(vec3(.025,.045,.14),clamp(v_lamps,vec3(.05),vec3(1.24)), level);
     sheen = tubes(n, v, 0.3, 0.04) * 1.5;
   } else if (m_params.w == 43.0) {
-    vec2 d = fract(v_uv * vec2(.793,.667)+.5)-.5;
-    float pool = max(0.0,1.0 - dot(d,d)*2.);
-    c *= vec3(.58,.61,.86)*(.62+pool*.85)*min(e_sun.w,1.0);
+    // Carpet, which drinks light, and ceiling tiles, which hand it back.
+    c *= v_lamps * vec3(1.62,1.46,1.70) * min(e_sun.w,1.0);
+  } else if (m_params.w == 46.0) {
+    c *= v_lamps * vec3(.62,.55,.60) * min(e_sun.w,1.0) * mix(1.0, 0.13, smoothstep(0.0, 0.6, e_lamp_color.b));
   }
   if (m_params.w == 45.0) sheen = tubes(n, v, 0.12, 0.05) * 1.1;
   // Undoes ahead what encode does, so that a picture of a screen keeps its own colours.

@@ -1139,7 +1139,7 @@ fn Clerk.draw(mut c: Clerk, mut w: bxr.World, s: Store, mut p: Props, r: Room, f
         w.set_shown(c.bodies[i],on)
         if !on { continue }
         place(mut w,c.bodies[i],t.pose)
-        if i < CASES { w.set_param(c.faces[i],(t.id%384).to_f32()) }
+        if i < CASES { r.kit.cover(mut w,c.faces[i],ctl,t.id) }
     }
     let tape = c.things[I_TAPE.to_u64()]
     if chosen >= 0 && a.realm == 0 {

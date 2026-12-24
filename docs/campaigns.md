@@ -57,7 +57,7 @@ To change the era headlines, edit `era` in [content/campaigns.js](../content/cam
 
 The sets inside the tapes are built by level in [game/afterhours.blood](../game/afterhours.blood). They are created the first time a player steps through and never in other modes. A fourth reel also needs its own set and wider checks on `spooky` and `realm`.
 
-[game/haunting.blood](../game/haunting.blood) controls what changes in the shop between tapes. Its one rule is that nothing moves in view. Use `unseen` for both the old and the new place, and undo everything when the mode isn’t `M_NIGHTMARE`.
+[game/haunting.blood](../game/haunting.blood) controls what changes in the shop between tapes. Its one rule is that nothing moves in view. Use `unseen` for both the old and the new place, and undo everything when the mode isn’t `M_NIGHTMARE`. The figure that watches follows the same rule. `haunt_spot` lists where it may stand, farthest first, two places for each tape.
 
 ## Add a piece of equipment
 

@@ -7,6 +7,8 @@ import { physical,tag } from './physical.js'
 import { canvas } from './electronics.js'
 import { perform } from './clerk.js'
 import { Senses } from './senses.js'
+import { Prints } from './prints.js'
+import { Weather } from './weather.js'
 
 export class Runtime extends Shift {
   track(cue,sound=true){
@@ -153,6 +155,10 @@ export class Runtime extends Shift {
     ctl[14]=this.talking>0?1:0
     this.talking-=dt
     if(this.tour)ctl[10]=0
+    this.prints??=new Prints()
+    this.prints.update(this,ctl)
+    this.weather??=new Weather()
+    ctl[31]=this.weather.step(this,dt)
   }
   // The rest of a headset frame's inputs: what is written nearby and who is standing there.
   surroundings(ctl){

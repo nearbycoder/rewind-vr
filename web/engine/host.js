@@ -9,9 +9,9 @@ import { createQuality } from '../../vendor/blood-xr/host/xr/adapt.js'
 import { Store } from './store.js'
 import { layout } from '../../content/layout.js'
 
-const fixedTextures = [2,3,4,5,6,13,14,15,17]
+const fixedTextures = [2,3,4,5,6,13,14,15,17,23,24]
 
-async function bitmap(url) {
+export async function bitmap(url) {
   const response = await fetch(url)
   if (!response.ok) throw Error('Missing image '+url)
   return createImageBitmap(await response.blob(),{colorSpaceConversion:'none',premultiplyAlpha:'none'})
@@ -21,11 +21,12 @@ export class Host {
   constructor(canvas, view) {
     this.canvas=canvas
     this.view=view
-    this.controls=new Float32Array(24)
+    this.controls=new Float32Array(32)
     this.signal=new Float32Array(24)
     // What can be heard and felt. See `store_sense` in game/visitors.blood.
     this.sense=new Float32Array(48)
     this.controls.fill(-1,7,10)
+    this.controls.fill(-1,24,31)
     this.controls[1]=1
     this.last=0
     this.time=0
@@ -50,9 +51,9 @@ export class Host {
     this.vr=modes.vr
     this.store=store.start(campaign,options)
     const x=this.x=store.x
-    this.bridge=x.e.blood_alloc(24*4,16)>>>0
+    this.bridge=x.e.blood_alloc(32*4,16)>>>0
     this.senses=x.e.blood_alloc(48*4,16)>>>0
-    this.inputs=new Float32Array(x.e.memory.buffer,this.bridge,24)
+    this.inputs=new Float32Array(x.e.memory.buffer,this.bridge,32)
     this.flat=createFlatControls(this.canvas,{
       position:[0,1.57,0],lookAt:[0,1.27,-1],carried:true,move:'stick',fov:1.1
     })
@@ -130,7 +131,7 @@ export class Host {
       this.time+=dt
       this.frames++
       this.stats.frameMs+=((dt*1000)-this.stats.frameMs)*.05
-      if(this.inputs.buffer!==x.e.memory.buffer)this.inputs=new Float32Array(x.e.memory.buffer,this.bridge,24)
+      if(this.inputs.buffer!==x.e.memory.buffer)this.inputs=new Float32Array(x.e.memory.buffer,this.bridge,32)
       let pose=xr?frame.getViewerPose(xr.space):null
       if(xr&&!pose)return
       if(xr&&!this.calibrated){
@@ -159,12 +160,12 @@ export class Host {
       x.input[abi.IN_DT]=dt
       this.view.before?.(this,dt)
       this.inputs.set(this.controls)
-      x.e.store_controls(x.h,this.bridge,24)
+      x.e.store_controls(x.h,this.bridge,32)
       this.controls[3]=this.controls[4]=this.controls[12]=0
       x.frame()
       x.e.store_signal(x.h,this.bridge,24)
-      if(this.inputs.buffer!==x.e.memory.buffer)this.inputs=new Float32Array(x.e.memory.buffer,this.bridge,24)
-      this.signal.set(this.inputs)
+      if(this.inputs.buffer!==x.e.memory.buffer)this.inputs=new Float32Array(x.e.memory.buffer,this.bridge,32)
+      this.signal.set(this.inputs.subarray(0,24))
       x.e.store_sense(x.h,this.senses,48)
       this.sense.set(new Float32Array(x.e.memory.buffer,this.senses,48))
       x.sync(renderer)

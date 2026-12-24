@@ -247,6 +247,17 @@ priv fn actor_glee(id: i32) -> f32 {
     }
 }
 
+/// From 0 to 1 and back for two and a half seconds out of every nine or so, each to their own clock.
+priv fn actor_habit(id: i32, t: f32) -> f32 {
+    let every = 8.0 + 0.47 * id.to_f32()
+    let x = (t + 2.1 * id.to_f32()) % every
+    if x > 2.7 { return 0.0 }
+    let up = std.f32.clamp(x * 2.6, 0.0, 1.0)
+    let down = std.f32.clamp((2.7 - x) * 2.2, 0.0, 1.0)
+    let k = up * down
+    k * k * (3.0 - 2.0 * k)
+}
+
 priv fn actor_gesture(mut joints: [ActorJoint], id: i32, width: i32, t: f32, beat: f32, joy: f32, glee: f32, wave_to: f32, time: f32) {
     let wave = std.f32.sin(t * 2.6)
     let lift = 0.012 * wave + 0.054 * beat + joy * 0.018
@@ -324,6 +335,27 @@ priv fn actor_gesture(mut joints: [ActorJoint], id: i32, width: i32, t: f32, bea
             left = actor_mm(-102, -168, 168)
             right = actor_mm(274, -90, 189).add(math.Vec3.Y.scale(lift))
             r = -0.59 - 0.15 * wave
+        }
+    }
+    // Every so often they do what they always do. Nobody else in the shop does it quite like that.
+    let rest = actor_habit(id,t)*(1.0-glee)*(1.0-0.8*std.f32.min(beat*2.0,1.0))
+    if rest > 0.0 {
+        let tap = 0.012*std.f32.sin(time*11.0)
+        match id {
+            // Holds the card up to check it is still his. Turns the pages. Mashes a combo.
+            0 => { prop = prop.add(math.Vec3.new(0.0,0.15,0.02).scale(rest)); tilt += 0.30*rest*std.f32.sin(time*3.0) }
+            1 => { left = left.lerp(math.Vec3.new(-0.035,0.165,0.265),rest); l -= 0.42*rest }
+            2 => { right = right.lerp(math.Vec3.new(0.050,0.170+tap*0.4,0.262),rest); r += 0.25*rest }
+            3 => { right = right.lerp(math.Vec3.new(0.135,-0.205,0.225),rest); r += 0.6*rest }
+            4 => { prop.y += rest*(0.05+tap*1.4); tilt += rest*0.22*std.f32.sin(time*8.0) }
+            5 => { right = right.lerp(math.Vec3.new(0.075,0.150+tap,0.270),rest); r += 0.35*rest }
+            6 => { right = right.lerp(math.Vec3.new(0.115,0.430,0.250),rest); r += 0.5*rest }
+            7 => { left = left.lerp(math.Vec3.new(-0.110,0.110+tap,0.245),rest); l -= 0.3*rest }
+            8 => { prop = prop.add(math.Vec3.new(0.0,0.17,0.015).scale(rest)); tilt += 0.16*rest*std.f32.sin(time*2.0) }
+            9 => { right = right.lerp(math.Vec3.new(0.045,0.265,0.268),rest); r += 0.35*rest }
+            10 => { left = left.lerp(math.Vec3.new(-0.225,0.455,0.165),rest); l -= 0.45*rest }
+            11 => { right = right.lerp(math.Vec3.new(0.050,0.130,0.262),rest); r += 0.35*rest }
+            _ => { left = left.lerp(math.Vec3.new(-0.060,0.150,0.255),rest); l -= 0.3*rest }
         }
     }
     // Hands go up when it is the right film. What they carry goes up with them.

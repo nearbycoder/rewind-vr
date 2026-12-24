@@ -1,5 +1,5 @@
-/// Analog Nightmare only. Nothing here moves while it is on screen: a jacket changes its cover and the
-/// cardboard dinosaur takes a step only when both the old and the new place are outside the player's view.
+/// Analog Nightmare only. Nothing here moves while it is on screen: a jacket changes its cover, the cardboard
+/// dinosaur takes a step and somebody turns up at the end of an aisle only outside the player's view.
 namespace rewind
 
 /// Cosine of the angle off the gaze. About 73 degrees, wider than a headset's field of view.
@@ -31,7 +31,102 @@ fn Room.stand_dinosaur(mut r: Room, mut w: bxr.World, stage: i32) {
     r.stage = stage
 }
 
+/// Somebody is standing in the shop. It is only ever there when nobody saw it arrive, it never takes a step, and
+/// looking at it for long enough is enough to make it not have been there.
+@derive(Copy)
+struct Watcher {
+    body: bxr.Entity = NO_ENTITY
+    /// Which of the places in `haunt_spot` it stands in, or -1.
+    spot: i32 = -1
+    /// Seconds until it may come back.
+    rest: f32 = 11.0
+    /// How long it has been looked at.
+    seen: f32 = 0.0
+    /// The lights are out for this much longer.
+    dark: f32 = 0.0
+    visits: i32 = 0
+    gone: i32 = 0
+    /// How hard the player's heart is beating, from 0 to 1.
+    pulse: f32 = 0.0
+}
+
+/// Farthest first. Each cursed tape lets it come two places nearer.
+fn haunt_spot(i: i32) -> bxr.input.Pose {
+    if i == 0 { return at(2.75,0.0,-3.95,-0.5) }
+    if i == 1 { return at(-2.55,0.0,-3.95,0.5) }
+    if i == 2 { return at(4.45,0.0,-1.0,-1.2) }
+    if i == 3 { return at(-4.35,0.0,-1.75,1.0) }
+    if i == 4 { return at(3.55,0.0,1.25,-1.8) }
+    if i == 5 { return at(-3.05,0.0,0.75,1.6) }
+    if i == 6 { return at(2.75,0.0,2.45,-2.3) }
+    at(-3.05,0.0,2.35,2.1)
+}
+
+fn shape_of_a_man(mut w: bxr.World, k: Kit) -> bxr.Entity {
+    let o = bxr.input.Pose.IDENTITY
+    let root = clock_base(mut w,k,o)
+    let first = w.slots()
+    // Not dark clothes. A place where the light does not come back.
+    let _ = part(mut w,k.cone,k.lamp,at(0.0,0.86,0.0),v(0.66,1.98,0.42),0u32)
+    let _ = part(mut w,k.ball,k.lamp,at(0.0,1.58,0.0),v(0.57,0.36,0.30),0u32)
+    let _ = part(mut w,k.ball,k.lamp,at(0.0,1.26,0.0),v(0.42,0.95,0.27),0u32)
+    for d in [-1.0f32,1.0] {
+        let _ = part(mut w,k.ball,k.lamp,at(d*0.268,1.14,0.02,0.0,0.0,d*0.06),v(0.115,1.12,0.14),0u32)
+        // Fingers that go on a little too long.
+        for j in 0..4u64 { let _ = part(mut w,k.ball,k.lamp,at(d*0.30+(j.to_f32()-1.5)*0.026,0.52-0.025*(j%2).to_f32(),0.03),v(0.017,0.36,0.02),0u32) }
+    }
+    let _ = part(mut w,k.rod,k.lamp,at(0.0,1.78,0.0),v(0.085,0.24,0.085),0u32)
+    let _ = part(mut w,k.ball,k.lamp,at(0.012,1.99,0.01,0.0,0.0,0.17),v(0.205,0.325,0.225),0u32)
+    // No face, only two places that are a little less dark.
+    for d in [-1.0f32,1.0] { let _ = part(mut w,k.ball,k.lamp,at(0.012+d*0.041,2.02,0.108),v(0.013,0.010,0.012),0x6b4a40) }
+    group_all(mut w,root,first)
+    w.set_shown(root,false)
+    root
+}
+
+fn Room.watch(mut r: Room, mut w: bxr.World, a: Ledger, f: bxr.input.Frame) {
+    let dt = std.f32.min(f.dt,0.1)
+    r.watcher.dark = std.f32.max(0.0,r.watcher.dark-dt)
+    let haunted = a.mode == M_NIGHTMARE && a.realm == 0 && a.spooky < 3 && a.phase < P_CLOSED
+    if !haunted {
+        if r.watcher.spot >= 0 { w.set_shown(r.watcher.body,false) }
+        r.watcher = Watcher { body: r.watcher.body, visits: r.watcher.visits, gone: r.watcher.gone }
+        return
+    }
+    let head = f.head
+    if r.watcher.spot < 0 {
+        r.watcher.pulse = approach(r.watcher.pulse,0.0,dt*0.5)
+        r.watcher.rest -= dt
+        if r.watcher.rest > 0.0 { return }
+        let next = a.spooky*2+(bxr.geo.hash2(5,r.watcher.visits,a.spooky)%4).to_i32()
+        let p = haunt_spot(low(7,next))
+        // It has to be out of sight, and nobody may be standing next to it.
+        if !unseen(head,p.pos.add(v(0.0,1.5,0.0))) || p.pos.distance(v(head.pos.x,0.0,head.pos.z)) < 2.6 { r.watcher.visits += 1; r.watcher.rest = 0.4; return }
+        place(mut w,r.watcher.body,p)
+        w.set_shown(r.watcher.body,true)
+        r.watcher.spot = low(7,next)
+        r.watcher.visits += 1
+        r.watcher.seen = 0.0
+        return
+    }
+    let face = haunt_spot(r.watcher.spot).pos.add(v(0.0,1.7,0.0))
+    let way = face.sub(head.pos)
+    let far = way.length()
+    let looking = head.forward().dot(way) > 0.955*far
+    if looking { r.watcher.seen += dt }
+    r.watcher.pulse = approach(r.watcher.pulse,if looking { 1.0 } else { 0.25 },dt*2.2)
+    // Long enough to be sure, not long enough to be used to it.
+    if r.watcher.seen > 1.5 || far < 2.0 {
+        r.watcher.dark = 0.42
+        w.set_shown(r.watcher.body,false)
+        r.watcher.spot = -1
+        r.watcher.gone += 1
+        r.watcher.rest = 15.0+9.0*bxr.geo.unit(bxr.geo.hash2(9,r.watcher.gone,3))-3.0*a.spooky.to_f32()
+    }
+}
+
 fn Room.haunt(mut r: Room, mut w: bxr.World, a: Ledger, f: bxr.input.Frame) {
+    r.watch(mut w,a,f)
     if a.mode != M_NIGHTMARE {
         if r.omens == 0 && r.stage == 0 { return }
         // Put the shop back exactly as it was before the next campaign draws a frame.

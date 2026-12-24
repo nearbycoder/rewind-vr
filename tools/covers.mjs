@@ -10,8 +10,8 @@ export async function covers(out='dist',cache=true){
   loadFonts()
   mkdirSync(out+'/covers',{recursive:true})
   mkdirSync(out+'/textures',{recursive:true})
-  const sheet=scene(3072,3072)
-  const ctx=sheet.getContext('2d')
+  const sheet=scene(4096,4096)
+  const ctx=sheet.getContext('2d'),W=4096/24
   for (const item of catalog) {
     const id=item.id
     const w=id<8?720:360,h=w*1.5
@@ -23,9 +23,9 @@ export async function covers(out='dist',cache=true){
       drawCover(pic.getContext('2d'),item,w,h)
       save(pic,file,id<8?93:85)
     }
-    if(id<384)ctx.drawImage(pic,(id%24)*128,Math.floor(id/24)*192,128,192)
+    if(id<384)ctx.drawImage(pic,(id%24)*W,Math.floor(id/24)*256,W,256)
   }
-  save(sheet,out+'/textures/2.webp',88)
-  console.log(catalog.length+' portraits and 3K case atlas')
+  save(sheet,out+'/textures/2.webp',82)
+  console.log(catalog.length+' portraits and 4K case atlas')
 }
 if(process.argv[1]===fileURLToPath(import.meta.url))await covers('dist',false)

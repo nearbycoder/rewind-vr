@@ -55,9 +55,23 @@ The same file holds what happens when something goes well: the paper stars, the 
 - `store_sense` reports what can be heard and felt: footsteps, door bells, landings, knocks, lights. [web/game/senses.js](../web/game/senses.js) turns it into sound and haptics. Counters only go up, so a slow frame loses nothing.
 - [web/engine/sound.js](../web/engine/sound.js) plays each cue from its place in the shop with a small room echo. Voices, footsteps and knocks are synthesized. A new machine needs a line in `spots`.
 
+## Light, rain and dread
+
+There is no shadow pass and no light map. `v_lamps` in [shaders.js](../vendor/blood-xr/host/gl/shaders.js) works out all of the shop's light once per vertex: pools under the ceiling tubes, darker corners and shelf feet, the arcade, the snack bar, the counter screen, the neon and the street. Large flat surfaces are cut into many squares (`Kit.field`, `Kit.strip`) so that the pools have somewhere to land.
+
+- `Room.light` in [game/motion.blood](../game/motion.blood) reuses the engine's single lamp to carry the changing part: the brightness of each row of tubes, lightning, and `dread`. The host sends none of it while the lamp's reach is 0.
+- `street()` in the same shader draws the view through the wet window: drops, two lanes of cars, a stuttering sign.
+- [web/game/weather.js](../web/game/weather.js) flashes, then plays the thunder later. It is two soft pulses, never a strobe, and gentler when the system asks for reduced motion.
+- `Room.watch` in [game/haunting.blood](../game/haunting.blood) puts a figure in the shop on a horror shift only. It arrives out of view, leaves once it has been looked at, and never touches the ledger.
+- [web/engine/air.js](../web/engine/air.js) is the hum of the building, the muffled rain and the horror bed, all synthesized.
+
+## Sharp covers
+
+The shelves share one 4096 × 4096 atlas. A case in the hand needs more than that, so [web/game/prints.js](../web/game/prints.js) keeps the seven covers within reach at full size in textures 25 to 31, uploads at most one a frame, and tells the game which titles they are. `Kit.cover` uses the shelf picture until the print has arrived.
+
 ## Keeping it fast
 
-Objects share a few meshes and materials and are drawn as instances. All shelf covers come from one atlas. Screens in the store redraw at reduced rates and only when they are nearby or in use. The security monitor draws a floor plan from positions, so it never renders the room twice. A headset session asks for 90 Hz and lowers its resolution when it can’t keep up.
+Objects share a few meshes and materials and are drawn as instances. All shelf covers come from one atlas and all hanging posters from one sheet. Screens in the store redraw at reduced rates and only when they are nearby or in use. The security monitor draws a floor plan from positions, so it never renders the room twice. A headset session asks for 90 Hz and lowers its resolution when it can’t keep up.
 
 `play.html?stats` shows frame time, draws, instances and triangles.
 

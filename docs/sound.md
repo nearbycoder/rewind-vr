@@ -6,7 +6,8 @@ The [manifest](../public/sounds/manifest.json) maps each case-sensitive cue ID t
 
 Decode each file once and reuse its buffer. Only `rain` and `rewind` loop. Both have crossfades built into the audio. With a decoder that removes MP3 encoder delay and padding, loop the entire decoded buffer. If a platform leaves extra silence, account for that padding before looping.
 
-- Fade the rain in over about a second and keep it under the counter sounds. The fluorescent hum is already in the mix. Trigger thunder separately so it needn't repeat with the rain.
+- Fade the rain in over about a second and keep it under the counter sounds. The fluorescent hum is already in the mix. Trigger thunder separately so it needn't repeat with the rain. The game strikes lightning first and plays the thunder after it, sooner when it is close.
+- The hum, the cooler, rain heard through the glass, and everything in the horror bed are synthesized in `web/engine/air.js`, so they have no files here.
 - Start the motor when the deck engages. Fade it out over 50–100 ms as the brake catches and play `clunk` once. The motor file contains no start or stop.
 - Use one-shot cues for individual actions. For a sale, start the drawer first, allow the bell to ring over the receipt printer, and play the tear when the player takes the receipt. Leave a pause between phone rings and stop ringing when the handset is lifted.
 

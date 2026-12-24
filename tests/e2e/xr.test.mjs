@@ -214,6 +214,8 @@ test('WebXR • a new clerk is shown each step until they have done it, and the 
   await arrival(ctx)
   const on=code=>wait(page,code=>shift.host.sense[40]===code,code)
   await on(1)
+  // What is on the counter is shown at full size, not from the shelf atlas.
+  await wait(page,()=>[7,8,9].every(i=>shift.host.controls[i]<0||shift.host.controls.slice(24,31).includes(shift.host.controls[i])))
   assert.equal(await page.evaluate(()=>shift.settings.learned),0)
   await page.waitForTimeout(700)
   assert.equal(await page.evaluate(()=>shift.host.sense[40]),1,'it waits for the clerk')
@@ -241,4 +243,7 @@ test('WebXR • Nightmare mode has no guide, no guests bearing gifts and no roll
   await frames(40)
   assert.equal(await page.evaluate(()=>shift.host.sense[40]),0)
   await noMenus(ctx)
+  // After a while somebody turns up, quietly, and a heart starts to beat.
+  await page.waitForFunction(()=>shift.host.sense[41]>.2,null,{timeout:30000*patience})
+  assert.equal(await page.evaluate(()=>shift.s.a.spooky),0,'it changes nothing in the campaign')
 })

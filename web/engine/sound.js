@@ -1,6 +1,7 @@
 // Playback only. Every source comes from the project's original Sound recordings.
 import files from '../../public/sounds/manifest.json' with {type:'json'}
 import { Note as N, Action as A } from '../../content/contract.js'
+import { Air } from './air.js'
 
 const sounds = {
   [N.PICKED]:'pickup', [N.OPENED]:'open', [N.REMOVED]:'click', [N.CHECKED]:'button',
@@ -42,7 +43,7 @@ export class Mixer {
     this.loops=new Map()
     this.cues=new Map()
     this.room=false
-    this.timer=24
+    this.air=new Air(this)
     this.enabled=false
     this.silent=false
     // Where the listener is, and where a cue with no place of its own comes from.
@@ -250,7 +251,11 @@ export class Mixer {
     const when=Math.max(start,c.currentTime),source=c.createBufferSource(),gain=c.createGain()
     source.buffer=data
     if(!steady.has(id))source.playbackRate.value=.955+Math.random()*.09
-    source.connect(gain)
+    if(id==='rain'){
+      const glass=this.wet_glass=c.createBiquadFilter()
+      glass.type='lowpass';glass.frequency.value=900;glass.Q.value=.3
+      source.connect(glass).connect(gain)
+    }else source.connect(gain)
     this.place(gain,from,carry[id]??1.1,id==='rain'?0:.5)
     if(holder){
       source.loop=true
@@ -290,9 +295,6 @@ export class Mixer {
     // The motor climbs as the reel empties, then the brake catches it.
     const motor=this.loops.get('rewind')?.source
     if(motor)motor.playbackRate.setTargetAtTime(left<.06?.8:.84+.78*(1-left),this.ctx.currentTime,.05)
-    if(!this.room || !this.enabled || !this.ambience)return
-    this.timer-=dt
-    if(this.timer<0){this.timer=47+Math.random()*68;this.play('thunder',this.ambience*.74)}
   }
   action(op,note,arg) {
     let id=sounds[note]??'error'

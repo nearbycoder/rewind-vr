@@ -1,6 +1,6 @@
 // Sound and touch that come from things happening in the shop, not from rules: who is walking, what has landed,
 // which hand is resting on the counter. The numbers are `store_sense` in game/visitors.blood.
-import { Hand as H,Phase as P } from '../../content/contract.js'
+import { Hand as H,Mode as M,Phase as P } from '../../content/contract.js'
 import { speech } from './clerk.js'
 
 const row=(s,i)=>[s[i],s[i+1],s[i+2]]
@@ -31,6 +31,11 @@ export class Senses {
       return
     }
     const more=i=>s[i]>old[i]
+    const [qx,qy,qz,qw]=s.subarray(34,38)
+    const back=[2*(qx*qz+qw*qy),0,1-2*(qx*qx+qy*qy)]
+    if(mix.air.frame(dt,{power:Boolean(a.power),horror:a.mode===M.NIGHTMARE&&!g.tour?Math.min(3,a.spooky):-1,pulse:s[41],head,back})&&xr)
+      for(const hand of [0,1])h.haptic(.12+.2*s[41],26,hand)
+    if(more(42))mix.air.gone()
     for(let i=0;i<3;i++)if(more(4+i*4))mix.tap('step',row(s,5+i*4),i===1?.3:.36)
     if(more(16))mix.play('door',.85)
     if(more(17)){

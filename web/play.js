@@ -24,7 +24,10 @@ async function boot(){
   await Promise.all(fonts.map(f=>document.fonts.load(f)))
   await host.load(library,campaign,{year},p)
   bar.style.width='100%'
-  document.querySelector('#loading').hidden=true
+  // The shop fades up from the loading screen.
+  const cover=document.querySelector('#loading')
+  cover.classList.add('done')
+  setTimeout(()=>{cover.hidden=true},700)
   document.querySelector('#hud').hidden=false
   if(!g.panel)canvas.focus({preventScroll:true})
   document.documentElement.dataset.ready='true'

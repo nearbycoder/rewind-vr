@@ -23,7 +23,7 @@ struct Game {
     start_kind: i32 = 0
     start_open: bool = false
     start_dir: math.Vec3 = math.Vec3.ZERO
-    controls: [f32; 24] = [0.0; 24]
+    controls: [f32; 32] = [0.0; 32]
     signal: [f32; 24] = [0.0; 24]
     since: f32 = 1.0
     last: i32 = -1
@@ -84,6 +84,7 @@ fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
         let stop = g.controls[3].to_i32()-1
         let goal = if f.mode == bxr.abi.MODE_FLAT { station(stop) } else { close_up(stop) }
         w.rig.stand(f.head,goal.pos,bxr.input.heading(goal))
+        g.loco.vignette = 1.0
         g.controls[3] = 0.0
     }
     if g.controls[4].abs() > 0.0 {
@@ -103,7 +104,7 @@ fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
     let customer = if account.phase >= P_CLOSED || account.realm != 0 || g.controls[18]>0.5 { -1i32 } else { account.guest }
     g.visitors.step(mut w,mut g.cast,g.store,f,g.controls,customer,g.room.level)
     g.fun.step(mut w,g.store,f,g.room.level,g.since,if flat { w.pos(g.props.base) } else { g.clerk.put_at })
-    w.env.sky_top = v(0.81,0.75,1.10)
+    if g.after.current != account.realm { g.loco.vignette = 1.0 }
     g.after.step(mut w,g.room.kit,account.realm,f)
     if flat {
         g.clerk.sleep(mut w,mut g.room)
@@ -124,9 +125,9 @@ fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
 
 @export("store_controls")
 pub fn store_controls(h: u64, data: [f32]) {
-    if data.len() != 24 { return }
+    if data.len() < 24 || data.len() > 32 { return }
     let (lease,s) = open(h)
-    for i in 0..24u64 { s.game.controls[i] = data[i] }
+    for i in 0..data.len() { s.game.controls[i] = data[i] }
     close(move lease,move s)
 }
 

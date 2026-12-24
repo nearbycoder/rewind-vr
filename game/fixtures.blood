@@ -55,6 +55,9 @@ struct Kit {
     ball: bxr.MeshId
     hoop: bxr.MeshId
     cone: bxr.MeshId
+    /// Flat like `sheet` but cut into many small squares, because light is worked out at the corners.
+    field: bxr.MeshId
+    strip: bxr.MeshId
     paint: bxr.MaterialId
     plastic: bxr.MaterialId
     lamp: bxr.MaterialId
@@ -80,13 +83,18 @@ struct Kit {
     caption: bxr.MaterialId
     labels: bxr.MaterialId
     tip: bxr.MaterialId
+    ceiling: bxr.MaterialId
+    /// The posters on the wall, eight to a sheet, at a size worth walking up to.
+    posters: bxr.MaterialId
+    /// Full-size prints of the few covers that are being looked at. The page decides which. See `sharp`.
+    prints: [bxr.MaterialId; 7]
 }
 
 fn picture(mut w: bxr.World, tex: u32, columns: f32 = 1.0, rows: f32 = 1.0, alpha: bool = false, repeat: bool = false) -> bxr.MaterialId {
     let flags = if alpha { bxr.abi.MATF_BLEND | bxr.abi.MATF_NO_DEPTH_WRITE } else { 0u32 }
     w.material(bxr.Material {
         shade: bxr.abi.SHADE_UNLIT, texture: tex, flags
-        params: math.Vec4.new(1.0, columns, rows, if repeat { 43.0 } else if tex==2 || tex==3 || tex==4 || tex==12 || tex==16 || tex==17 { 44.0 } else if tex==7 || tex==8 || tex==9 || tex==11 { 45.0 } else { 42.0 })
+        params: math.Vec4.new(1.0, columns, rows, if repeat { if tex==23 { 46.0 } else { 43.0 } } else if tex==6 { 47.0 } else if tex==2 || tex==3 || tex==4 || tex==12 || tex==16 || tex==17 || tex>=24 { 44.0 } else if tex==7 || tex==8 || tex==9 || tex==11 { 45.0 } else { 42.0 })
     })
 }
 fn Kit.new(mut w: bxr.World) -> Kit {
@@ -98,6 +106,8 @@ fn Kit.new(mut w: bxr.World) -> Kit {
     let ball = w.mesh(bxr.geo.icosphere(0.5,1))
     let hoop = w.mesh(bxr.geo.torus(0.44,0.06,20,6))
     let cone = w.mesh(bxr.geo.cone(0.5,1.0,12))
+    let field = w.mesh(upright(1.0,1.0,40,40))
+    let strip = w.mesh(upright(1.0,1.0,44,4))
     let paint = w.material(bxr.Material { roughness: 0.68 })
     let plastic = w.material(bxr.Material { flags: bxr.abi.MATF_ROUND, roughness: 0.33 })
     let lamp = w.material(bxr.Material { shade: bxr.abi.SHADE_UNLIT, color: math.Vec3.splat(5.0) })
@@ -127,8 +137,47 @@ fn Kit.new(mut w: bxr.World) -> Kit {
     let caption = picture(mut w,20,1.0,1.0,true)
     let labels = picture(mut w,21,4.0,6.0)
     let tip = picture(mut w,22,1.0,1.0,true)
-    Kit { pivot, cube, soft, sheet, rod, ball, hoop, cone, paint, plastic, lamp, glass, jackets, signs, decals,
-        carpet, street, video, arcade, terminal, panel, camera, closeup, portal, ghost, shadow, receipt, aisle, bubble, notepad, caption, labels, tip }
+    let ceiling = picture(mut w,23,5.0,5.5,false,true)
+    let posters = picture(mut w,24,4.0,2.0)
+    let prints = [closeup; 7]
+    for i in 0..7u64 { prints[i] = picture(mut w,25+i.to_u32()) }
+    Kit { pivot, cube, soft, sheet, rod, ball, hoop, cone, field, strip, paint, plastic, lamp, glass, jackets, signs, decals,
+        carpet, street, video, arcade, terminal, panel, camera, closeup, portal, ghost, shadow, receipt, aisle, bubble, notepad, caption, labels, tip, ceiling, posters, prints }
+}
+
+/// A sheet facing +Z like `bxr.geo.quad`, in `across` by `up` squares.
+fn upright(width: f32, height: f32, across: u64, up: u64) -> bxr.geo.Mesh {
+    let m = bxr.geo.Mesh.new()
+    for i in 0..=up {
+        for j in 0..=across {
+            let u = j.to_f32()/across.to_f32()
+            let t = i.to_f32()/up.to_f32()
+            let _ = m.vertex(v((u-0.5)*width,(t-0.5)*height,0.0),math.Vec3.Z,u,t)
+        }
+    }
+    let row = across.to_u32()+1
+    for i in 0..up.to_u32() {
+        for j in 0..across.to_u32() {
+            let a = i*row+j
+            m.triangle(a,a+1,a+row+1)
+            m.triangle(a,a+row+1,a+row)
+        }
+    }
+    m
+}
+
+/// Which of the prints a title is on, or -1. The page fills them in `web/game/prints.js`.
+fn print_of(ctl: [f32], id: i32) -> i32 {
+    if id < 0 || ctl.len() < 31 { return -1 }
+    for i in 0..7u64 { if ctl[24+i].to_i32() == id { return i.to_i32() } }
+    -1
+}
+/// Puts a cover on a case: the sharp print if there is one, or its small picture from the shelf atlas.
+fn Kit.cover(k: Kit, mut w: bxr.World, e: bxr.Entity, ctl: [f32], id: i32) {
+    let n = print_of(ctl,id)
+    let mat = if n >= 0 { k.prints[n.to_u64()] } else { k.jackets }
+    if w.material_of(e) != mat { w.set_material(e,mat) }
+    w.set_param(e,if n >= 0 { 0.0 } else { (id%384).to_f32() })
 }
 
 fn part(mut w: bxr.World, mesh: bxr.MeshId, mat: bxr.MaterialId, p: bxr.input.Pose, size: math.Vec3, color: u32, param: f32 = 0.0) -> bxr.Entity {

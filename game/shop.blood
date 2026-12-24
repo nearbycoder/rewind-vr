@@ -98,11 +98,11 @@ fn Room.cabinet(mut r: Room, mut w: bxr.World, p: bxr.input.Pose, game: i32) {
     let _ = k.box(mut w,local(p,0.0,2.065,-0.016),v(0.849,0.36,0.756),body,0.019)
     let _ = k.image(mut w,k.signs,local(p,0.0,2.066,0.364),0.812,0.274,if game==0 { 13 } else { 14 })
     let _ = k.bloom(mut w,local(p,0.0,2.075,0.386),1.48,0.71,edging,0.19)
-    let _ = k.image(mut w,k.jackets,local(p,0.0,0.504,0.397),0.467,0.701,if game==0 { 6 } else { 5 })
+    let _ = k.image(mut w,k.posters,local(p,0.0,0.504,0.397),0.467,0.701,if game==0 { 4 } else { 3 })
     for s in [-1.0f32,1.0] {
         let _ = k.box(mut w,local(p,s*0.404,1.11,-0.044),v(0.062,2.22,0.736),body)
         let _ = k.lit(mut w,local(p,s*0.404,1.15,0.329),v(0.018,2.17,0.021),edging)
-        let _ = k.image(mut w,k.jackets,p.compose(at(s*0.44,1.28,0.0,s*HALF)),0.657,1.01,if game==0 { 6 } else { 5 })
+        let _ = k.image(mut w,k.posters,p.compose(at(s*0.44,1.28,0.0,s*HALF)),0.657,1.01,if game==0 { 4 } else { 3 })
     }
     let panel = p.compose(at(0.0,1.512,0.108,0.0,-0.166))
     let _ = k.box(mut w,panel,v(0.751,0.699,0.157),BLACK,0.039)

@@ -35,6 +35,7 @@ struct Visitor {
 }
 
 struct Visitors {
+    kit: Kit
     people: [Visitor; 3] = [Visitor {}; 3]
     cases: Vec<bxr.Entity>
     covers: Vec<bxr.Entity>
@@ -90,7 +91,7 @@ fn Visitors.new(mut w: bxr.World, k: Kit) -> Visitors {
         group_all(mut w,leaf,start)
         doors.push(leaf)
     }
-    Visitors { cases, covers, shade, doors }
+    Visitors { kit: k, cases, covers, shade, doors }
 }
 
 fn at_counter(level: f32) -> math.Vec3 { v(-0.085,0.0,-1.35-std.f32.clamp(level,0.0,0.11)) }
@@ -329,6 +330,14 @@ fn Visitors.step(mut c: Visitors, mut w: bxr.World, mut cast: Cast, s: Store, f:
         let ahead = v(std.f32.sin(p.walk.yaw),0.0,std.f32.cos(p.walk.yaw))
         let look = head
         if i == BROWSER && p.there() { look = p.pos.add(ahead.scale(0.9)).add(v(0.5*std.f32.sin(f.time*0.37),1.25+0.4*std.f32.sin(f.time*0.53),0.0)) }
+        else if i == GUEST && c.arrived && ctl[14] < 0.5 {
+            // Waiting people look at the counter, at the television, over a shoulder, and back at the clerk.
+            let beat = f.time*0.29+p.who.to_f32()*0.37
+            let when = beat%1.0
+            let away = std.f32.clamp(when*9.0,0.0,1.0)*std.f32.clamp((0.24-when)*14.0,0.0,1.0)
+            let thing = [v(0.05,1.05+level,-0.62),v(-0.75,1.2+level,-0.62),v(0.75,1.15+level,-0.55),v(2.4,1.5,0.4)][(beat.to_i32()%4).to_u64()]
+            look = head.lerp(thing,away)
+        }
         else if i != GUEST || p.pos.distance(head) > 5.5 { look = p.pos.add(ahead.scale(3.0)).add(v(0.0,1.45,0.0)) }
         let mood = if i != GUEST { 0i32 } else if a.phase==P_RECEIPT { if a.last_grade>0 { 1i32 } else { -1i32 } }
             else if a.attempts>0 { -1i32 } else if a.phase==P_APPROVED { 1i32 } else { 0i32 }
@@ -348,7 +357,7 @@ fn Visitors.step(mut c: Visitors, mut w: bxr.World, mut cast: Cast, s: Store, f:
             let wide = if p.who == 7 { 0.5f32 } else { 0.24 }
             let sway = 0.03*std.f32.sin(p.walk.stride)*p.walk.gait
             place(mut w,c.cases[i],hold.compose(at(wide,cast.shoulder(p.who)*0.76,0.05+sway,HALF-0.18,0.0,0.12)))
-            w.set_param(c.covers[i],(p.carry%384).to_f32())
+            c.kit.cover(mut w,c.covers[i],ctl,p.carry)
         }
     }
     for d in 0..2u64 {
@@ -407,6 +416,9 @@ pub fn store_sense(h: u64, mut data: [f32]) {
     // The clerk's own feet, in metres walked with the thumbstick or for real.
     data[39] = g.pace
     // What the arrow is explaining, or 0.
+    // How hard the heart beats on a horror shift, and how often whoever stood there has gone.
+    data[41] = g.room.watcher.pulse
+    data[42] = g.room.watcher.gone.to_f32()
     data[40] = (if g.clerk.teaching { g.clerk.step.code } else { 0 }).to_f32()
     close(move lease,move s)
 }

@@ -2,6 +2,7 @@
 namespace rewind
 
 struct Props {
+    kit: Kit
     base: bxr.Entity
     hinge: bxr.Entity
     tape: bxr.Entity
@@ -115,7 +116,7 @@ fn Props.new(mut w: bxr.World, k: Kit) -> Props {
     let _ = k.image(mut w,k.signs,at(0.0,0.033,0.0049),0.083,0.022,0)
     let _ = k.tube(mut w,at(0.0,0.0,0.0,0.0,HALF),0.034,0.009,BLACK)
     group_all(mut w,disc,dvd_start)
-    Props { picks, pick_art, pick_shade, base, hinge, tape, cart, disc, scratch, spools, winds, under, cover, label, tape_label }
+    Props { kit: k, picks, pick_art, pick_shade, base, hinge, tape, cart, disc, scratch, spools, winds, under, cover, label, tape_label }
 }
 
 fn choice_pose(i: u64, level: f32) -> bxr.input.Pose {
@@ -135,7 +136,7 @@ fn Props.animate(mut p: Props, mut w: bxr.World, s: Store, f: bxr.input.Frame, c
         w.set_shown(p.picks[i],on)
         w.set_shown(p.pick_shade[i],on)
         if on {
-            w.set_param(p.pick_art[i],(id%384).to_f32())
+            p.kit.cover(mut w,p.pick_art[i],ctl,id)
             let home = choice_pose(i,level)
             let up = if id==hover { 0.031f32 } else { 0.0f32 }
             let target = local(home,0.0,up,up*1.3)

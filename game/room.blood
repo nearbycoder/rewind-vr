@@ -81,12 +81,15 @@ struct Room {
     omens: i32 = 0
     /// Which rows of ceiling lights are on, and how often a ballast has struck.
     rows: [bool; 4] = [true; 4]
+    /// How bright each row is right now, from the counter to the street.
+    power: [f32; 4] = [1.0; 4]
     dawn: f32 = 60.0
     clunks: i32 = 0
     clunk_z: f32 = 0.0
     glow: f32 = 1.0
     was_open: bool = true
     omen_seed: i32 = 17
+    watcher: Watcher = Watcher {}
     next_omen: f32 = 0.0
 }
 
@@ -122,16 +125,10 @@ fn Room.architecture(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomoti
     w.env.sun_color = v(2.05,1.60,1.13)
     w.env.exposure = 1.08
     l.teleport.ground.push(bxr.interact.Ground { center: v(0.0,0.0,-3.25), half: math.Vec2.new(5.85,6.28) })
-    let _ = k.image(mut w,k.carpet,at(0.0,0.0,-3.25,0.0,-HALF),12.0,13.0)
-    let _ = k.box(mut w,at(0.0,3.71,-3.25),v(12.2,0.1,13.2),0xc5aca4)
-    for i in 0..11u64 {
-        let x = (i.to_f32()-5.0)*1.18
-        let _ = k.box(mut w,at(x,3.644,-3.25),v(0.026,0.035,13.0),0x8d7d8f)
-    }
-    for i in 0..12u64 {
-        let z = 3.23 - i.to_f32()*1.18
-        let _ = k.box(mut w,at(0.0,3.644,z),v(12.0,0.035,0.026),0x8d7d8f)
-    }
+    let _ = part(mut w,k.field,k.carpet,at(0.0,0.0,-3.25,0.0,-HALF),v(12.0,13.0,1.0),WHITE)
+    // One sheet of tiles in a metal grid, painted, instead of two dozen battens.
+    let _ = part(mut w,k.field,k.ceiling,at(0.0,3.65,-3.25,0.0,HALF),v(12.0,13.0,1.0),WHITE)
+    let _ = k.box(mut w,at(0.0,3.72,-3.25),v(12.2,0.1,13.2),0x3a3048)
     for i in 0..4u64 {
         let x = -4.13 + i.to_f32()*2.75
         for row in 0..4u64 {
@@ -148,7 +145,9 @@ fn Room.architecture(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomoti
         let side = at(sign*6.0,0.0,-3.25,-sign*HALF)
         let _ = k.box(mut w,local(side,0.0,1.8,-0.05),v(13.15,3.8,0.1),NAVY)
         Room.wall(mut l,side.point(v(0.0,1.6,0.0)),v(0.18,3.2,13.0))
-        r.paint.push(k.box(mut w,local(side,0.0,2.94,0.05),v(13.0,1.23,0.09),COBALT))
+        r.paint.push(k.box(mut w,local(side,0.0,2.94,0.045),v(13.0,1.23,0.09),COBALT))
+        r.paint.push(part(mut w,k.strip,k.paint,local(side,0.0,2.94,0.092),v(13.0,1.23,1.0),COBALT))
+        let _ = part(mut w,k.strip,k.paint,local(side,0.0,1.2,0.006),v(13.0,2.4,1.0),NAVY)
         for i in 0..3u64 {
             let y = 2.55 + 0.07 * i.to_f32()
             let _ = k.lit(mut w,local(side,0.0,y,0.11),v(13.0,0.041,0.01),[PINK,GOLD,TEAL][i])
@@ -163,7 +162,8 @@ fn Room.architecture(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomoti
         r.accents.push(k.lit(mut w,local(side,0.0,3.42,0.19),v(13.0,0.052,0.04),GOLD))
     }
     let back = at(0.0,0.0,3.25,PI)
-    let _ = k.box(mut w,local(back,0.0,1.85,-0.04),v(12.1,3.8,0.1),INDIGO)
+    let _ = k.box(mut w,local(back,0.0,1.85,-0.05),v(12.1,3.8,0.1),INDIGO)
+    let _ = part(mut w,k.strip,k.paint,local(back,0.0,1.85,0.004),v(12.0,3.7,1.0),INDIGO)
     Room.wall(mut l,v(0.0,1.8,3.25),v(12.0,3.6,0.19))
     for j in 0..3u64 {
         let _ = k.box(mut w,local(back,0.0,2.0+j.to_f32()*0.15,0.025),v(12.0,0.13,0.04),[RED,GOLD,TEAL][j])
@@ -173,11 +173,12 @@ fn Room.architecture(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomoti
         if i == 3 { continue }
         let p = local(back,i.to_f32()*1.83-4.575,1.85,0.09)
         let _ = k.box(mut w,p,v(1.04,1.56,0.06),BLACK)
-        let _ = k.image(mut w,k.jackets,local(p,0.0,0.0,0.035),0.99,1.485,(i+2).to_i32())
+        let _ = k.image(mut w,k.posters,local(p,0.0,0.0,0.035),0.99,1.485,i.to_i32())
         let _ = k.image(mut w,k.signs,local(p,0.0,-0.98,0.033),0.82,0.205,21)
     }
     let _ = k.image(mut w,k.signs,local(back,0.0,3.0,0.09),3.8,0.83,0)
     r.storefront(mut w,mut l)
+    r.watcher.body = shape_of_a_man(mut w,k)
 }
 
 fn Room.storefront(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {

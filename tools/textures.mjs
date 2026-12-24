@@ -181,6 +181,28 @@ function parkingLot(){
   return can
 }
 
+// Sixteen mineral-fibre tiles in a white metal grid. One of them has seen a leak.
+function ceiling(){
+  const can=scene(1024,1024),c=can.getContext('2d'),rnd=random(41)
+  for(let i=0;i<16;i++){
+    const x=i%4*256,y=(i>>2)*256
+    rect(c,x,y,256,256,['#d9d0c2','#d3cabd','#d6cdc1','#cfc6bb'][Math.floor(rnd()*4)])
+    c.save();c.beginPath();c.rect(x,y,256,256);c.clip()
+    for(let j=0;j<900;j++){
+      const px=x+rnd()*256,py=y+rnd()*256
+      if(j%3)ellipse(c,px,py,.6+rnd()*1.5,.6+rnd()*1.2,'#8d827dbb')
+      else line(c,'#a59a93aa',1,px,py,px+rnd()*9-4,py+rnd()*5-2)
+    }
+    if(i===6){glow(c,x+190,y+70,90,'#a67a48',.24);glow(c,x+200,y+62,48,'#8a5f38',.2)}
+    rect(c,x,y,256,9,'#f3ecdf');rect(c,x,y,9,256,'#f3ecdf')
+    rect(c,x,y+9,256,4,'#6d6264aa');rect(c,x+9,y,4,256,'#6d6264aa')
+    c.restore()
+  }
+  return can
+}
+// The covers that hang on walls, big enough to walk up to. Room.architecture and Room.awning count on this order.
+const hung=[2,3,4,5,6,7,1,0]
+
 export async function textures(dir='dist') {
   loadFonts(dir+'/fonts')
   const path=dir+'/textures/'
@@ -191,6 +213,10 @@ export async function textures(dir='dist') {
   output(4,sheets(320,320,4,4,(...args)=>decal(...args,art)))
   output(5,carpet(),88)
   output(6,parkingLot(),90)
+  output(23,ceiling(),88)
+  const wall=scene(2048,1536),w=wall.getContext('2d')
+  for(const [i,id] of hung.entries())w.drawImage(await loadImage(dir+'/covers/'+id+'.webp'),i%4*512,(i>>2)*768,512,768)
+  output(24,wall,88)
   output(13,sheets(1024,392,1,3,(c,i,w,h)=>{
     const shade=[pink,gold,aqua][i]
     rect(c,0,0,w,h,grad(c,0,0,0,h,navy,'#01071b',shade))

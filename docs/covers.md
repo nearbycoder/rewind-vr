@@ -65,6 +65,6 @@ The eight palettes are Blue, Red, Gold, Green, Purple, Black, Pink and Orange. `
 
 ## Regenerate the game textures
 
-`node tools/covers.mjs` rebuilds the individual WebP prints in `dist/covers/` and the shared atlas in `dist/textures/2.webp`. The first eight prints are 720 × 1080 and the rest are 360 × 540. The 3072 × 3072 atlas uses 24 columns and 16 rows of 128 × 192 tiles in stock-number order. Its current capacity is 384 rentals. More stock requires coordinating the atlas layout with the renderer.
+`node tools/covers.mjs` rebuilds the individual WebP prints in `dist/covers/` and the shared atlas in `dist/textures/2.webp`. The first eight prints are 720 × 1080 and the rest are 360 × 540. The 4096 × 4096 atlas uses 24 columns and 16 rows of tiles about 171 × 256 in stock-number order. A case within reach is drawn from its individual print instead. See `prints.js`. Its current capacity is 384 rentals. More stock requires coordinating the atlas layout with the renderer.
 
 The programmatic builder reuses existing individual prints by default. After changing artwork, catalog copy or fonts, use the direct command above or call `await covers(outputDirectory, false)` to refresh both the prints and the atlas.

@@ -13,6 +13,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(-
 [data-icon]{display:inline-flex;align-items:center;justify-content:center}
 h1,p{margin:0}
 #loading{display:grid;place-items:center;text-align:center;background:linear-gradient(100deg,#060b20f7,#060b20d1),url("images/storefront.png") center/cover;z-index:30}
+#loading.done{opacity:0;pointer-events:none;transition:opacity .6s ease-out}
 #loading>div{width:min(550px,88vw)}
 #loading .mark{font-size:45px;color:var(--yellow);margin-bottom:14px}
 #loading h1{font:900 clamp(43px,6vw,76px)/.9 var(--display);transform:skewX(-10deg);text-shadow:2px 4px #2444b6}

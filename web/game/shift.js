@@ -8,6 +8,7 @@ import { Mixer } from '../engine/sound.js'
 import { games,createGame } from '../arcade/games.js'
 import { cash,options } from './dialogue.js'
 import { physical,tag } from './physical.js'
+import { cursed } from '../../content/nightmare.js'
 import { warnings,feedback } from './feedback.js'
 import { Electronics } from './electronics.js'
 import { menu } from './menu.js'
@@ -300,6 +301,7 @@ export class Shift {
     if(n===N.GUMBALL)info=['Blue raspberry','Cherry','Lemon','Sour apple','Mystery grape'][a.butter]+' • 25¢'
     if(n===N.FIXED&&s.stock[a.selected]?.damage)info='Mechanism fixed. Clean the media next.'
     if(n===N.GAME)info='Score recorded'
+    if(n===N.CORRECT&&a.mode===M.NIGHTMARE)info=cursed[a.spooky-1]?.solved
     if(n===N.ARRIVED||n===N.ASKED||oldGuest!==a.guest||a.phase!==was||bad)this.talking=2.9
     if(op===A.ASK||op===A.NEXT)this.answer=-1
     if(prev!==a.selected || a.hand>H.OUTSIDE || n===N.SEALED){this.zoomed=false;this.spin=0}

@@ -48,7 +48,7 @@ fn Room.islands(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
     for side in [-1.0f32,1.0] {
         let strip = at(side*4.98,1.86,-9.45,-side*0.13)
         let _ = k.box(mut w,local(strip,0.0,0.0,-0.07),v(1.09,1.57,0.111),BLACK)
-        let _ = k.image(mut w,k.jackets,strip,1.012,1.506,if side>0.0 { 1 } else { 4 })
+        let _ = k.image(mut w,k.posters,strip,1.012,1.506,if side>0.0 { 6 } else { 2 })
     }
     // Rotating employee's choice endcap and staff note.
     let frame = at(2.23,1.026,-1.45,-0.39)
