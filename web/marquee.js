@@ -13,7 +13,6 @@ const tracks=[
   [[3.5,'coinSlot'],[7.91,'coin'],[11.6,'arcade'],[16.1,'receipt']],
   [[5.6,'phone'],[10.3,'key'],[12.3,'key'],[13.2,'button'],[17.1,'power']]
 ]
-const storeCues=[[.4,'door'],[5.25,'pickup'],[6.78,'scan'],[7.45,'drawer'],[9,'open'],[10.67,'insert'],[12,'clunk'],[16.6,'popcorn'],[19.1,'coinSlot'],[21.5,'arcade'],[23,'doorClose']]
 
 export function marquee(id,fx,reduced){
   const modal=id('cinema'),tube=id('tube'),screen=tube.getContext('2d'),reel=id('reel'),projection=reel.getContext('2d')
@@ -49,7 +48,7 @@ export function marquee(id,fx,reduced){
   function open(index){
     const game=index===-1
     feature.index=index;feature.t=0;feature.dirty=true
-    feature.seconds=duration
+    feature.seconds=game&&video.duration||duration
     modal.classList.toggle('promo',game)
     id('reel-name').textContent=game?'BE KIND, REWIND • GAME TRAILER':catalog[index].title+'  •  PREVIEW'
     video.hidden=!game
@@ -58,7 +57,7 @@ export function marquee(id,fx,reduced){
       if(!video.hasAttribute('src'))video.src='trailer.mp4'
       video.currentTime=0
     }
-    thumb.max=duration
+    thumb.max=feature.seconds
     thumb.value=0
     id('time').textContent='00:00'
     modal.showModal()
@@ -83,7 +82,7 @@ export function marquee(id,fx,reduced){
     const dt=previous?Math.min(.12,(now-previous)/1000):0
     previous=now
     if(modal.open){
-      const isGame=feature.index===-1,track=isGame?storeCues:tracks[feature.index]
+      const isGame=feature.index===-1,track=isGame?null:tracks[feature.index]
       if(feature.run){
         const was=feature.t
         feature.t=isGame?video.currentTime:Math.min(duration,feature.t+dt)
@@ -105,6 +104,8 @@ export function marquee(id,fx,reduced){
       if(board.dirty||now>=then){preview();then=now+1000/20}
     }
   }
+  // The game trailer has its own length and its own sound.
+  video.onloadedmetadata=()=>{if(feature.index===-1)thumb.max=feature.seconds=video.duration}
   thumb.oninput=()=>seek(thumb.value)
   id('toggle').onclick=toggle
   id('restart').onclick=()=>{seek(0);playMovie(true);fx('clunk')}

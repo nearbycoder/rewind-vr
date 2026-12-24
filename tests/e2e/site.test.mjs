@@ -50,12 +50,18 @@ test('optional game footage loads on demand, seeks, expands and stops',async t=>
   page.on('request',request=>{if(request.url().includes('trailer.mp4'))videos.push(request.url())})
   await page.goto(url)
   assert.equal(videos.length,0)
+  // Pictures from the game wait until they are scrolled to, and every one of them is there.
+  for(const shot of await page.locator('.shots img').all()){
+    await shot.scrollIntoViewIfNeeded()
+    await page.waitForFunction(i=>i.complete&&i.naturalWidth===1280,await shot.elementHandle())
+  }
   await page.locator('#watch').click()
   const video=page.locator('#promo')
   await page.waitForFunction(()=>document.querySelector('#promo').currentTime>.08)
   assert.ok(await video.isVisible())
   assert.ok(videos.length)
   assert.equal(await video.evaluate(v=>v.videoWidth),1280)
+  assert.ok(await page.evaluate(()=>Math.abs(document.querySelector('#scrub').max-document.querySelector('#promo').duration)<.1),'the bar is as long as the tape')
   await page.locator('#toggle').click()
   await page.locator('#scrub').evaluate(i=>{i.value=14;i.dispatchEvent(new Event('input'))})
   await page.waitForFunction(()=>{const v=document.querySelector('#promo');return !v.seeking&&v.currentTime===14})

@@ -5,10 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#080e2a">
   <title>Be Kind, Rewind • The video rental store simulator</title>
-  <meta name="description" content="It’s Friday night in 1998. Run your own neighborhood video store in WebXR or a browser. Free and open source, with 384 original titles, eleven modes and four arcade games.">
+  <meta name="description" content="It’s a rainy Friday night in 1998. Run a neighborhood video store with your own two hands in WebXR, or with a mouse or touch. Free and open source, with 384 original titles, eleven modes and four arcade games.">
   <meta property="og:title" content="Be Kind, Rewind">
-  <meta property="og:description" content="Take the late shift at a video rental store in 1998. Play on Quest, Android XR, desktop or mobile.">
-  <meta property="og:image" content="https://nearbycoder.github.io/rewind-vr/images/storefront.png">
+  <meta property="og:description" content="Take the late shift at a video rental store in 1998, with your own two hands. Play free in a WebXR headset, on desktop or on mobile.">
+  <meta property="og:image" content="https://nearbycoder.github.io/rewind-vr/images/cover.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A regular waits at the video store counter while a gloved hand holds up her movie">
+  <meta property="og:video" content="https://nearbycoder.github.io/rewind-vr/trailer.mp4">
+  <meta name="twitter:card" content="summary_large_image">
   <meta property="og:type" content="website">
   <link rel="icon" href="favicon.svg">
   <link rel="preload" href="images/storefront.png" as="image">
@@ -26,6 +31,7 @@
     <nav id="navigation" aria-label="Main navigation">
       <button data-library>Catalog</button>
       <a href="play.html?tour=1">Store tour</a>
+      <a href="#shift">The shift</a>
       <a href="#modes">Game modes</a>
       <a href="#membership">Membership</a>
     </nav>
@@ -47,7 +53,7 @@
       <div class="pitch">
         <div class="stamp"><i></i> FRIDAY NIGHT <span>/</span> 1998</div>
         <h1 id="game-title"><img src="images/wordmark.svg" width="597" height="306" alt="Be Kind, Rewind"></h1>
-        <p>Run a ’90s video store. Match movies to regulars, rewind tapes, and keep the lights on.</p>
+        <p>Run a ’90s video store with your own two hands. Match movies to regulars, rewind tapes, and keep the lights on.</p>
         <div class="ctas">
           <a id="play" class="key primary" href="play.html"><span data-icon="play"></span><span id="play-copy">Play now</span></a>
           <button class="key secondary" id="watch"><span data-icon="tv"></span>Watch trailer</button>
@@ -69,6 +75,24 @@
       <div class="case-track" id="titles" aria-label="Staff favorites"></div>
       <div class="shelf-edge"></div>
       <noscript><p>Enable JavaScript to browse the 384 original titles and play.</p></noscript>
+    </div>
+  </section>
+  <section id="shift" class="shift" aria-labelledby="shift-title">
+    <div class="wrap">
+      <header class="shift-head">
+        <span class="eyebrow"><b>CH 02</b> • In the headset</span>
+        <h2 id="shift-title">Every job is a thing you hold</h2>
+        <p>No floating menus. Pick it up, and where you put it down decides what happens. On a flat screen, the same shop runs on a mouse, keys or touch.</p>
+      </header>
+      <div class="shots">
+        <figure class="wide"><img src="images/shots/counter.webp" width="1280" height="720" loading="lazy" alt="Bea waits at the counter while a gloved hand lifts a green case out of three"><figcaption><b>Find the movie they mean</b>Twelve regulars describe films badly. Each has a story that moves on every visit, and a keepsake for your shelf.</figcaption></figure>
+        <figure><img src="images/shots/tape.webp" width="1280" height="720" loading="lazy" alt="One hand holds an open rental case and the other holds the cassette up to the light"><figcaption><b>Be kind, rewind</b>Open the case, lift out the tape, clean it, free the jam and send it back round.</figcaption></figure>
+        <figure><img src="images/shots/street.webp" width="1280" height="720" loading="lazy" alt="Rain running down the shop window, with neon signs and a car outside"><figcaption><b>Rain on the glass</b>Cars go by, neon stutters, and the thunder comes after the flash.</figcaption></figure>
+        <figure><img src="images/shots/shelves.webp" width="1280" height="720" loading="lazy" alt="Shelves full of original illustrated video covers"><figcaption><b>Walk the aisles</b>384 invented releases, each with its own cover, cast and story on the back.</figcaption></figure>
+        <figure><img src="images/shots/arcade.webp" width="1280" height="720" loading="lazy" alt="A gloved hand on the joystick of an arcade cabinet"><figcaption><b>One more credit</b>Four complete arcade games. Take hold of the joystick.</figcaption></figure>
+        <figure class="wide dark"><img src="images/shots/horror.webp" width="1280" height="720" loading="lazy" alt="The shop after dark. Somebody is standing by the snack bar"><figcaption><b>Something came back late</b>Analog Nightmare is its own campaign with its own save. If you never open it, the shop stays friendly.</figcaption></figure>
+      </div>
+      <p class="footnote">Pictures and trailer are the real game, captured in an emulated Quest 3. It hasn’t been measured on a physical headset yet.</p>
     </div>
   </section>
   <section id="modes" class="station">

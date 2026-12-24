@@ -1,153 +1,148 @@
-// Re-record the promotional tape from the actual WebGL build. No external footage or music.
-// Requires npm run build, Chrome and FFmpeg with libx264. Game sounds play in the site host.
-import { spawn } from 'node:child_process'
-import { once } from 'node:events'
-import { copyFileSync,mkdirSync,writeFileSync } from 'node:fs'
+// Records the promotional tape from the real game: an emulated headset, two hands doing the job, and the game's own
+// sound, in real time. No outside footage, music or voices. Needs npm run build, Chrome and FFmpeg with libx264.
+//   node tools/trailer.mjs              records every reel, then cuts them together
+//   node tools/trailer.mjs sale arcade  records only those reels
+//   node tools/trailer.mjs --cut        cuts again from the reels already recorded
+import { execFileSync } from 'node:child_process'
+import { copyFileSync,existsSync,mkdirSync,readFileSync,writeFileSync } from 'node:fs'
 import { launch } from '../tests/e2e/browser.mjs'
-import { Action,Hand } from '../content/contract.js'
+import * as hands from '../tests/e2e/hands.mjs'
+import { Action as A,Hand as H,Item as I,Key as K,Phase as P,Spot as Z } from '../content/contract.js'
 
-const fps=24
-const preview=process.argv.includes('--proof')
-const {page,url,errors,end}=await launch({page:{viewport:{width:1280,height:720}}})
-mkdirSync('.generated/trailer',{recursive:true})
-try {
-  await page.goto(url+'play.html?inspect')
-  await page.waitForFunction(()=>window.shift?.host?.frames>4)
-  await page.evaluate(async ({Action,Hand})=>{
-    const g=window.shift,h=g.host,s=h.store,c=h.canvas
-    cancelAnimationFrame(h.raf)
-    h.running=false
-    h.last=0;h.time=0;h.controls[18]=1
-    s.start(s.campaign,{seed:42})
-    g.refresh()
-    const video=document.createElement('canvas')
-    video.width=1280;video.height=720
-    const ctx=video.getContext('2d',{alpha:false})
-    function load(path){const img=new Image();img.src=path;return img.decode().then(()=>img)}
-    const [mark,store]=await Promise.all([load('images/wordmark.svg'),load('images/storefront.png'),...s.catalog.slice(0,8).map(i=>g.electronics.cover(i.id).decode()),document.fonts.ready])
-    const cuts=[
-      [0,7,'FRIDAY NIGHT, 1998','THE VIDEO STORE IS YOURS'],
-      [3.25,0,'FIND THEIR MOVIE','TWELVE KINDS OF REGULARS'],
-      [8.25,0,'BE KIND, REWIND','CHECK • REPAIR • REWIND'],
-      [13.25,1,'384 ORIGINAL TITLES','EVERY CASE HAS A STORY'],
-      [15.85,4,'HOT POPCORN','COLD SODA • STICKY FLOORS'],
-      [18.15,3,'ONE MORE CREDIT','FOUR PLAYABLE ARCADE GAMES'],
-      [21.25,7,'','']
-    ]
-    const A=Action,H=Hand
-    const events=[
-      [5.25,()=>g.act(A.PICK,4)],[5.78,()=>g.act(A.CARD)],[6.62,()=>g.act(A.SCAN)],[7.2,()=>g.act(A.CHARGE)],
-      [8.25,()=>g.act(A.NEXT)],[8.55,()=>{g.zoomed=true}],[9,()=>g.act(A.OPEN_CASE)],[9.55,()=>g.act(A.REMOVE)],
-      [9.9,()=>g.act(A.INSPECT)],[10.14,()=>{g.zoomed=false;const t=s.stock[s.a.selected];while(t.damage)g.act(A.REPAIR,t.damage)}],
-      [10.53,()=>g.act(A.LOAD,H.REWINDER)],[10.9,()=>g.act(A.REWIND)],[12.8,()=>g.act(A.EJECT)],
-      [16.1,()=>g.act(A.POP)],[18.4,()=>g.startGame(0)]
-    ]
-    let cut=-1,frame=0,op=0,now=1000
-    const step=()=>{now+=1000/24;h.step(now,null,true)}
-    const chrome=(t,x,y,str,sub)=>{
-      ctx.save()
-      ctx.translate(x,y)
-      ctx.transform(1,0,-.156,1,0,0)
-      ctx.font='900 66px "Barlow Condensed"'
-      const width=ctx.measureText(str).width+42
-      ctx.fillStyle='#0d173cf7'
-      ctx.fillRect(0,-64,width,79)
-      ctx.fillStyle='#ffce32'
-      ctx.fillText(str,20,-2)
-      ctx.fillStyle='#fe4871';ctx.fillRect(0,17,width,7)
-      ctx.fillStyle='#fff2d6'
-      ctx.font='700 20px "Space Mono"'
-      const w=ctx.measureText(sub).width+26
-      ctx.fillStyle='#142b87';ctx.fillRect(0,24,w,38)
-      ctx.fillStyle='#fff3d8';ctx.fillText(sub,13,50)
-      ctx.restore()
+const dir='.generated/trailer/'
+const args=process.argv.slice(2),only=args.filter(a=>!a.startsWith('--'))
+mkdirSync(dir,{recursive:true})
+
+const wait=ms=>new Promise(done=>setTimeout(done,ms))
+const reels={
+  // Lightning over the street, seen through the front window, then the shop behind it.
+  async street({go,look,strike,mark}){
+    await go(7);await look(180,-3,99);await wait(1700);mark('in')
+    await wait(900);await strike(.95);await wait(1900);await look(330,-5,.6);await wait(2600);mark('turned');await wait(900)
+  },
+  // Rows of tubes catch one after another, and somebody comes in out of the rain.
+  async opening({ctx,look,mark}){
+    await look(0,-5,99);mark('in');await wait(2600);await look(0,-9,.8)
+    await hands.arrival(ctx);mark('arrived');await wait(2600)
+  },
+  async sale({ctx,look,mark}){
+    await hands.arrival(ctx);await look(0,-19,99);await wait(900);mark('in')
+    const {target}=await ctx.state(),box=(await hands.caseOf(ctx,target)).index
+    await hands.grab(ctx,'right',box);mark('held')
+    await hands.carry(ctx,'right',box,[.02,1.3,-.27],{within:.02});await wait(700)
+    await hands.carry(ctx,'right',box,hands.scanner,{within:.03});mark('scanned')
+    await look(0,-13,1.6);await wait(2300)
+    await hands.serve(ctx);mark('served');await wait(300)
+  },
+  async tape({ctx,look,mark}){
+    await hands.serve(ctx)
+    if((await ctx.state()).phase!==P.RETURN)throw Error('nobody brought a tape back')
+    const box=(await hands.caseOf(ctx,(await ctx.state()).return_id)).index
+    await look(0,-20,2);await wait(500);mark('in')
+    await hands.open(ctx,box);mark('opened')
+    await hands.takeOut(ctx);mark('out');await wait(500)
+    await hands.mend(ctx);mark('mended')
+    await look(20,-25,1.6)
+    await hands.rewind(ctx);mark('rewound')
+    await look(0,-20,1.6)
+    await hands.pack(ctx,box);mark('packed');await wait(900)
+  },
+  // Out from behind the counter to put a hand on the shelves.
+  async shelves({ctx,page,go,look,mark}){
+    await page.evaluate(()=>shift.set('fetch',2))
+    await go(6);await look(38,-4,99);await wait(1500);mark('in')
+    await look(-34,-7,.45);await wait(3200);mark('end');await wait(500)
+  },
+  async arcade({ctx,page,go,look,mark}){
+    await go(3);await look(9,-12,99);await wait(1200);mark('in')
+    await hands.reach(ctx,'left',[4.99,1.29,.14],{within:.04});await hands.squeeze(ctx,'left')
+    await page.waitForFunction(()=>shift.media==='game');mark('on')
+    for(const [x,ms] of [[1,900],[-1,700],[.6,900],[-1,900]]){
+      await page.evaluate(x=>{shift.keys.clear();shift.keys.add(x>0?'right':'left')},x);await wait(ms)
     }
-    const dark=ctx.createLinearGradient(0,0,0,720)
-    dark.addColorStop(0,'#09071eb0');dark.addColorStop(.24,'#0b102000')
-    dark.addColorStop(.63,'#0b102000');dark.addColorStop(1,'#04091b79')
-    const time=(t)=>'00:00:'+String(Math.floor(t)).padStart(2,'0')
-    window.capture=async (i,need)=>{
-      const t=i/24
-      if(cut<cuts.length-1&&t>=cuts[cut+1][0]){
-        cut++;frame=0
-        h.controls[18]=cut===0?1:0
-        h.go(cuts[cut][1])
-        step()
-      }
-      while(op<events.length&&events[op][0]<=t){
-        events[op][1]()
-        if(s.a.selected>=0)await g.electronics.cover(s.a.selected).decode()
-        op++
-      }
-      const [start,,label,sub]=cuts[cut],elapsed=t-start
-      const k=elapsed/((cuts[cut+1]?.[0]??24)-start)
-      let yaw=0,pitch=-16,fov=1.06
-      if(cut===0){yaw=-11+k*17;pitch=-6;fov=1.22-.33*k}
-      if(cut===1){yaw=-5+Math.max(0,k-.52)*52;pitch=-12-6*k;fov=1.1-.15*k}
-      if(cut===2){yaw=-Math.max(0,Math.min(1,(elapsed-1.65)*1.4))*32;pitch=-15-13*k;fov=1.08-.12*k}
-      if(cut===3){yaw=-22+43*k;pitch=-19;fov=.79}
-      if(cut===4){yaw=-11+22*k;pitch=-7;fov=1.18-.14*k}
-      if(cut===5){
-        yaw=3-23*k;pitch=-6-4*k;fov=1.07-.49*k
-        g.keys.clear();g.keys.add(elapsed<1?'down':elapsed<1.7?'right':'left')
-      }
-      h.flat.fov=fov
-      h.flat.lookAt(Math.sin(yaw*Math.PI/180),1.57+Math.tan(pitch*Math.PI/180),-Math.cos(yaw*Math.PI/180))
-      step()
-      const idx=frame++
-      if(!need)return
-      if(cut<6){
-        ctx.drawImage(c,0,0)
-        ctx.fillStyle=dark;ctx.fillRect(0,0,1280,720)
-        ctx.fillStyle='#fff7e7'
-        ctx.shadowColor='#0a0c27';ctx.shadowBlur=6
-        ctx.font='400 36px VT323';ctx.fillText('PLAY ▶',46,61);ctx.fillText(time(t),1091,61)
-        ctx.shadowBlur=0
-        const slide=Math.max(0,1-elapsed*3.5)
-        chrome(t,65-slide*slide*660,597,label,sub)
-        if(idx<4){
-          for(let line=0;line<11;line++){
-            const y=(idx*103+line*67)%702
-            const dx=Math.round(Math.cos(line*11+idx)*16)
-            ctx.drawImage(video,0,y,1280,12,dx,y,1280,12)
-            ctx.fillStyle='#f4ffff3b';ctx.fillRect(0,y+8,1280,1)
-          }
+    await page.evaluate(()=>shift.keys.clear());mark('end')
+  },
+  // Someone is standing by the snack bar. Then they are not.
+  async horror({ctx,page,look,mark}){
+    await look(0,-6,99);await wait(1200);mark('in')
+    await page.waitForFunction(()=>shift.host.sense[41]>.12,null,{timeout:40000});mark('there')
+    await look(-45,-5,.9);await wait(3600);mark('gone');await wait(1500)
+  },
+  async cursed({page,look,mark}){
+    await page.evaluate(([A,H])=>{const s=shift.s;shift.act(A.FIND,0);shift.act(A.OPEN_CASE);shift.act(A.REMOVE);shift.act(A.LOAD,H.PLAYER);shift.act(A.PLAY);for(let i=0;i<12;i++)s.step(.5);shift.act(A.REWIND);for(let i=0;i<4;i++)s.step(.5);shift.act(A.WORLD)},[A,H])
+    await look(12,-3,99);await wait(1300);mark('in');await look(-22,-4,.4);await wait(3600);mark('end')
+  }
+}
+const query={horror:'mode=nightmare',cursed:'mode=nightmare'}
+
+// ── Recording ──────────────────────────────────────────────────────────────────────────────────
+
+async function record(name){
+  const b=await launch({page:{viewport:{width:1280,height:720},deviceScaleFactor:1.5},args:['--autoplay-policy=no-user-gesture-required']})
+  const {page,url,errors}=b,marks={}
+  page.setDefaultTimeout(16000)
+  const frames=async(n=3)=>{const at=await page.evaluate(()=>shift.host.frames);await page.waitForFunction(e=>shift.host.frames>=e,at+n)}
+  const visit=async(q='')=>{await page.goto(url+'play.html?inspect&'+q);await page.waitForSelector('html[data-ready]',{timeout:15000});await frames()}
+  const state=()=>page.evaluate(()=>({...shift.s.a})),ctx={...b,frames,visit,state}
+  try{
+    await page.addInitScript(()=>{
+      // Someone who has worked here for a while needs no arrows.
+      addEventListener('DOMContentLoaded',()=>{const wait=()=>{if(window.shift?.settings){shift.settings.learned=255}else setTimeout(wait,5)};wait()})
+    })
+    await hands.clockIn(ctx,'metaQuest3',query[name]??'')
+    await page.evaluate(()=>{
+      const h=shift.host,m=shift.mix,dest=m.ctx.createMediaStreamDestination()
+      headset.fovy=1.3
+      m.bus.connect(dest)
+      // A head that moves like a head: it eases into a turn, and it is never quite still.
+      const cam=window.cam={yaw:0,pitch:-6,to:[0,-6],ease:99,t:0}
+      const speeds={left:0,right:0}
+      arms.steer=(old=>()=>{
+        cam.t+=1/60
+        const k=Math.min(1,cam.ease/30)
+        cam.vy=(cam.vy??0)+(((cam.to[0]-cam.yaw)*k)-(cam.vy??0))*(k===1?1:.09)
+        cam.vp=(cam.vp??0)+(((cam.to[1]-cam.pitch)*k)-(cam.vp??0))*(k===1?1:.09)
+        cam.yaw+=cam.vy;cam.pitch+=cam.vp
+        const y=(cam.yaw+.55*Math.sin(cam.t*.7))*Math.PI/360,p=(cam.pitch+.4*Math.sin(cam.t*.93+1))*Math.PI/360
+        headset.quaternion.set(Math.sin(p)*Math.cos(y),Math.cos(p)*Math.sin(y),-Math.sin(p)*Math.sin(y),Math.cos(p)*Math.cos(y))
+        arms.look=y*2
+        // Arms speed up, slow down and arrive, instead of moving at one speed.
+        for(const side of ['left','right']){
+          const t=arms.targets[side]
+          if(!t){speeds[side]=0;continue}
+          t.top??=Math.min(t.speed,.026)
+          speeds[side]=Math.min(speeds[side]+.0016,t.top,Math.max(.0022,Math.min(9,t.far)*.13))
+          t.speed=speeds[side]
         }
-      }else{
-        ctx.imageSmoothingEnabled=false
-        ctx.drawImage(store,-140,-4,1638,728)
-        const shade=ctx.createLinearGradient(0,0,820,0)
-        shade.addColorStop(0,'#060820dd');shade.addColorStop(1,'#07091b24')
-        ctx.fillStyle=shade;ctx.fillRect(0,0,1280,720)
-        ctx.imageSmoothingEnabled=true
-        const ease=1-Math.pow(1-Math.min(elapsed*3.5,1),3)
-        ctx.drawImage(mark,51,145-(1-ease)*104,554,284)
-        ctx.font='700 26px "Space Mono"';ctx.fillStyle='#fff3da'
-        ctx.fillText('WEBXR  •  DESKTOP  •  MOBILE',72,492)
-        ctx.fillStyle='#ffcd32';ctx.font='900 43px "Barlow Condensed"'
-        ctx.fillText('FREE TO PLAY  /  OPEN SOURCE',71,550)
-      }
-      return video.toDataURL('image/jpeg',.96).split(',')[1]
+        old()
+      })(arms.steer)
+      const stream=h.canvas.captureStream(60)
+      for(const t of dest.stream.getAudioTracks())stream.addTrack(t)
+      const type=['video/webm;codecs=h264,opus','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))
+      const rec=window.rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:45e6,audioBitsPerSecond:192e3}),parts=[]
+      rec.ondataavailable=e=>parts.push(e.data)
+      rec.done=new Promise(ok=>{rec.onstop=()=>ok(new Blob(parts,{type}))})
+      rec.start()
+      rec.began=performance.now()
+    })
+    const began=Date.now()
+    const mark=k=>{marks[k]=(Date.now()-began)/1000}
+    const look=(yaw,pitch,ease=1)=>page.evaluate(([yaw,pitch,ease])=>{cam.to=[yaw,pitch];cam.ease=ease;if(ease>50){cam.yaw=yaw;cam.pitch=pitch;cam.vy=cam.vp=0}},[yaw,pitch,ease])
+    const go=async n=>{await page.evaluate(n=>shift.host.go(n),n);await frames(6)}
+    const strike=near=>page.evaluate(n=>shift.weather.strike(shift,n),near)
+    try{await reels[name]({ctx,page,look,go,strike,mark})}
+    finally{
+      const path=page.waitForEvent('download')
+      await page.evaluate(async()=>{rec.stop();const a=document.createElement('a');a.href=URL.createObjectURL(await rec.done);a.download='reel.webm';a.click()})
+      await (await path).saveAs(dir+name+'.webm')
+      writeFileSync(dir+name+'.json',JSON.stringify(marks))
     }
-  },{Action,Hand})
-  const output='.generated/trailer/promo.mp4'
-  const encode=preview?null:spawn('ffmpeg',['-loglevel','error','-y','-f','image2pipe','-framerate',String(fps),'-vcodec','mjpeg','-i','-',
-    '-an','-pix_fmt','yuv420p','-c:v','libx264','-preset','slow','-crf','25','-threads','4','-g','48','-movflags','+faststart',output],{stdio:['pipe','inherit','inherit']})
-  const frames=[1,4.6,7.7,9.3,10,11.9,14.2,17,20,23].map(t=>Math.floor(t*fps))
-  const exit=encode&&once(encode,'exit')
-  for(let i=0;i<fps*24;i++){
-    const proof=frames.includes(i)
-    const data=await page.evaluate(([n,needed])=>window.capture(n,needed),[i,proof||!preview])
-    if(!data)continue
-    const bytes=Buffer.from(data,'base64')
-    if(proof)writeFileSync('.generated/trailer/'+String(i).padStart(3,'0')+'.jpg',bytes)
-    if(encode&&!encode.stdin.write(bytes))await once(encode.stdin,'drain')
-    if(i%96===0)console.log('Tape counter',i/fps,'s')
-  }
-  if(encode){
-    encode.stdin.end()
-    if((await exit)[0]!==0)throw Error('FFmpeg failed')
-  }
-  if(errors.length)throw Error(errors.join('\n'))
-  if(encode)copyFileSync(output,'public/trailer.mp4')
-}finally{await end()}
+    if(errors.length)throw Error(errors.join('\n'))
+    console.log(name,JSON.stringify(marks))
+  }finally{await b.end()}
+}
+
+// ── Cutting ────────────────────────────────────────────────────────────────────────────────────
+
+if(!args.includes('--cut'))for(const name of only.length?only:Object.keys(reels))await record(name).catch(e=>{console.log(name,'FAILED',e.message);process.exitCode=1})
+if(existsSync('tools/trailer/cut.mjs')&&!only.length)await (await import('./trailer/cut.mjs')).cut(dir)
