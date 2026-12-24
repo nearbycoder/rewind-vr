@@ -131,16 +131,17 @@ fn Room.lights_on(mut r: Room) { r.dawn = 0.0 }
 fn Room.lamps(mut r: Room, mut w: bxr.World, lit: bool, open: bool, flat: bool, dt: f32) -> f32 {
     if open && !r.was_open && !flat { r.lights_on() }
     r.was_open = open
+    let before = r.dawn
     r.dawn += dt
     let on = 0u64
     for row in 0..4u64 {
         let start = 0.45+(3-row).to_f32()*0.36
         let age = r.dawn-start
-        let steady = flat || (if open { age > 0.0 } else { row < 2 })
+        let steady = flat || (if open { r.dawn > start } else { row < 2 })
         if steady && lit { on += 1 }
         // A cold tube catches, drops out and catches again.
         let shine = lit && steady && (flat || !open || age > 0.34 || (age*23.0).to_i32()%3 != 1)
-        if steady && lit && open && !flat && age < dt+0.0001 { r.clunks += 1; r.clunk_z = 1.45-row.to_f32()*3.0 }
+        if steady && lit && open && !flat && before <= start { r.clunks += 1; r.clunk_z = 1.45-row.to_f32()*3.0 }
         if shine == r.rows[row] { continue }
         r.rows[row] = shine
         for col in 0..4u64 { for j in 0..3u64 { w.set_shown(r.lights[(col*4+row)*3+j],shine) } }

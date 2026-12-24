@@ -1,11 +1,16 @@
 // The headset game played with two hands: nothing here clicks a menu or calls a rule.
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import run from 'node:test'
 import { session } from './session.mjs'
 import { clockIn,caseOf,carry,squeeze,spot,push,serve,open,arrival,takeOut,mend,rewind,pack,walk,step,letGo,noMenus,reach,tapPC,grab,thing,fetchFar,scanner,patience } from './hands.mjs'
 import { Phase as P,Hand as H,Status as S,Spot as Z,Key as K,Item as I,Action as A } from '../../content/contract.js'
 import { game,visit } from '../play.mjs'
 import { IN_VIEW_COUNT } from '../../vendor/blood-xr/host/abi.js'
+
+// PART=1/3 runs every third test, so a build machine can share the headset work between several browsers.
+const [part,parts]=(process.env.PART??'1/1').split('/').map(Number)
+let count=0
+const test=(name,fn)=>{if(count++%parts===part-1)run(name,fn)}
 
 const small={page:{viewport:{width:960,height:640},deviceScaleFactor:.5}}
 const wait=(page,fn,arg)=>page.waitForFunction(fn,arg,{timeout:9000*patience})

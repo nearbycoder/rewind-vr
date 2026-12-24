@@ -63,6 +63,7 @@ Objects share a few meshes and materials and are drawn as instances. All shelf c
 | `npm test` | The compiled game played through full careers, plus content, covers, previews, arcade games and sound |
 | `npm run test:e2e` | The production build in Chrome with mouse, touch and emulated Quest 3 and Android XR headsets |
 | `SLOW=1 CI=1 npm run test:e2e` | The same without a graphics card, at the few frames a second a shared build machine manages |
+| `PART=1/3 node --test tests/e2e/xr.test.mjs` | A third of the headset tests. The build machines run the three parts side by side |
 | `npm run test:native` | The native build matching WebAssembly frame by frame, and Android linking when an NDK is set |
 
 Every push to `main` runs all four and publishes the site only if they pass. See [native builds](native.md) for what remains before an installable headset app.
