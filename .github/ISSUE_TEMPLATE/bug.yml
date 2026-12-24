@@ -1,0 +1,28 @@
+name: Something is jammed
+description: Report a bug in the game or the website
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect and what did you see?
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: Quest 3, Meta Quest Browser
+    validations:
+      required: true
+  - type: input
+    id: mode
+    attributes:
+      label: Game mode and year
+      placeholder: Career, 2001
+  - type: textarea
+    id: save
+    attributes:
+      label: Exported save
+      description: Optional. Menu, then Export save. Drag the file in here.

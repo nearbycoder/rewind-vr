@@ -33,9 +33,15 @@ npm run test:e2e
 npm start
 ```
 
-The shared contract lives in [content/contract.js](content/contract.js). Regenerate it with `node tools/schema.mjs`. Change the aisle plan in [content/layout.js](content/layout.js), then run `node tools/layout.mjs`.
+## Add to the store
 
-[Catalog](docs/catalog.md) · [Arcade cartridges](docs/arcade.md) · [Sound library](docs/sound.md) · [Engine provenance](vendor/blood-xr/README.md)
+Titles, covers, arcade games and whole campaigns are plain JavaScript. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+[How it works](docs/architecture.md) · [Campaigns, layouts, events and tapes](docs/campaigns.md) · [Catalog](docs/catalog.md) · [Covers](docs/covers.md) · [Previews](docs/trailers.md) · [Regulars](docs/regulars.md) · [Arcade cartridges](docs/arcade.md) · [Sound library](docs/sound.md) · [Native builds](docs/native.md) · [Engine provenance](vendor/blood-xr/README.md)
+
+## Headset status
+
+The game is playable in WebXR browsers. Controllers, hand tracking and seated play are tested with emulated Quest 3 and Android XR devices. It has not been measured on a physical headset yet, so the 90 FPS target is unconfirmed. If you try it, please [tell us how it went](https://github.com/nearbycoder/rewind-vr/issues/new/choose).
 
 ## License
 

@@ -1,0 +1,48 @@
+# How the shop fits together
+
+One Blood package holds the rules and the 3D world. A thin JavaScript host gives it a screen, sound, storage and an XR session.
+
+```
+content/   Plain data: titles, people, campaigns, layout, tapes, shared constants
+   │  tools/schema.mjs and tools/layout.mjs generate Blood source
+game/      Blood: rental ledger, economy, incidents, hands, the room and its cast
+   │  compiled to game.wasm. The same package builds natively for macOS and Android ARM64
+web/engine Host: Blood XR frame loop, WebGL2, WebXR input, saves, audio
+web/game   Commands, dialogue and menus, shown as HTML or on the headset panel
+web/arcade, web/cinema, web/art   Canvas games, previews and cover painting
+```
+
+## One set of rules
+
+Every input ends in `Store.act(op, x, y)` in [game/transactions.blood](../game/transactions.blood). A mouse click, a controller squeeze, a pinch, a keyboard shortcut and a panel button all send the same command. It returns a `Note` code that says what happened. The page never edits the ledger directly.
+
+The ledger is a flat list of 32-bit integers. [content/contract.js](../content/contract.js) names each field for both languages. A save is that list plus a version number. `Store.read` in [game/bridge.blood](../game/bridge.blood) checks every value before it replaces the live game, so a damaged or edited save is refused.
+
+- Money is in cents. Timers use tenths of a second. There is no floating point in the rules.
+- Random draws come from the seed in the ledger. The same seed and commands replay the same shift.
+- The clock advances at 10 Hz whatever the display rate.
+- Append new fields and constants. If you change or reorder saved fields, raise `schemaVersion`.
+
+## A frame
+
+1. [web/engine/host.js](../web/engine/host.js) writes head, hand and pointer poses into the Blood XR input buffer.
+2. `update` in [game/main.blood](../game/main.blood) advances the clock, moves the player, animates the room and finds what the player is pointing at.
+3. The host reads the target back through `store_signal`. [web/game/runtime.js](../web/game/runtime.js) turns it into a command.
+4. Blood XR draws the instance list. Flat and XR views share it.
+
+## Keeping it fast
+
+Objects share a few meshes and materials and are drawn as instances. All shelf covers come from one atlas. Screens in the store redraw at reduced rates and only when they are nearby or in use. The security monitor draws a floor plan from positions, so it never renders the room twice. A headset session asks for 90 Hz and lowers its resolution when it can’t keep up.
+
+`play.html?stats` shows frame time, draws, instances and triangles.
+
+## Tests
+
+| Command | What it covers |
+| --- | --- |
+| `npm run test:blood` | Rules, scene limits and property tests inside Blood |
+| `npm test` | The compiled game played through full careers, plus content, covers, previews, arcade games and sound |
+| `npm run test:e2e` | The production build in Chrome with mouse, touch and emulated Quest 3 and Android XR headsets |
+| `npm run test:native` | The native build matching WebAssembly frame by frame, and Android linking when an NDK is set |
+
+Every push to `main` runs all four and publishes the site only if they pass. See [native builds](native.md) for what remains before an installable headset app.
