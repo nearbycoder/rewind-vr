@@ -12,6 +12,16 @@ const text=(id,str)=>{if(by(id).textContent!==str)by(id).textContent=str}
 const graphic=(id,name)=>by(id).innerHTML=icon(name)
 const padKeys={KeyW:'up',ArrowUp:'up',KeyS:'down',ArrowDown:'down',KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',Space:'action',KeyZ:'action',Enter:'action'}
 
+// The shift refreshes a frame after most actions. Keep buttons that would come out identical,
+// so a slow tap still lands on the element it started on and keyboard focus stays put.
+const drawn=new WeakMap()
+const same=(root,list,scope='')=>{
+  const key=JSON.stringify([scope,list.map(b=>[b.label,b.detail,b.kind,b.cover])])
+  if(drawn.get(root)===key)return true
+  drawn.set(root,key)
+  return false
+}
+
 export class UI {
   constructor(){iconsIn()}
   attach(g) {
@@ -211,6 +221,7 @@ export class UI {
   drawQuick(list){
     this.hotkeys=list
     const root=by('shortcuts')
+    if(same(root,list))return
     root.replaceChildren()
     root.classList.toggle('has-boxes',list.some(c=>c.kind==='jacket'))
     list.forEach((item,i)=>{
@@ -224,7 +235,7 @@ export class UI {
         b.append(img)
       }
       b.append(k,el('span','',item.label))
-      b.onclick=()=>this.g.use(item)
+      b.onclick=()=>this.g.use(this.hotkeys[i])
       root.append(b)
     })
   }
@@ -251,8 +262,11 @@ export class UI {
     const {buttons,pages,current,total}=paged(g.panel,g.sheet)
     this.pageButtons=buttons
     const root=by('items'),oldFocus=root.contains(document.activeElement)?Array.from(root.children).indexOf(document.activeElement):-1
+    show('paging',pages>1)
+    text('page',(current+1)+' / '+pages)
+    if(same(root,buttons,g.panel.id))return
     root.replaceChildren()
-    for(const item of buttons) {
+    for(const [i,item] of buttons.entries()) {
       const b=el('button','option '+item.kind)
       if(item.cover>=0) {
         const img=el('img');img.src='covers/'+item.cover+'.webp';img.alt=''
@@ -263,13 +277,11 @@ export class UI {
       if(item.detail)words.append(el('small','',item.detail))
       b.append(words)
       b.setAttribute('aria-label',item.label)
-      b.onclick=()=>g.use(item)
+      b.onclick=()=>g.use(this.pageButtons[i])
       root.append(b)
     }
     if(!total)root.append(el('p','empty','No matching titles. Try another search.'))
     if(oldFocus>=0)root.children[oldFocus]?.focus({preventScroll:true})
-    show('paging',pages>1)
-    text('page',(current+1)+' / '+pages)
   }
   screen(g){
     this.wasDialog=true

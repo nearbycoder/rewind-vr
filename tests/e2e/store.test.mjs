@@ -85,6 +85,9 @@ test('touch can serve a customer on a small phone without horizontal scrolling',
   await visit()
   for(const name of ['My Dad Is a Robot','Scan case','Join & scan card',/^Charge /]){
     const b=page.getByRole('button',{name,exact:typeof name==='string'}).first()
+    await b.waitFor()
+    // Trial taps wait until the button is enabled and has stopped moving.
+    await b.tap({trial:true})
     const bounds=await b.boundingBox()
     assert.ok(bounds&&bounds.y>=0&&bounds.y+bounds.height<=813&&bounds.x>=-1&&bounds.x+bounds.width<=376,name)
     await b.tap()
@@ -93,6 +96,22 @@ test('touch can serve a customer on a small phone without horizontal scrolling',
   await page.locator('#menu').tap()
   await page.locator('#dismiss').tap()
   assert.equal(await page.evaluate(()=>document.body.scrollWidth),375)
+})
+
+test('a slow press survives a refresh and keeps keyboard focus',async t=>{
+  const {page,visit,frames,state}=await session(t)
+  await visit()
+  const b=page.getByRole('button',{name:'My Dad Is a Robot',exact:true}).first()
+  await b.focus()
+  const box=await b.boundingBox()
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2)
+  await page.mouse.down()
+  await page.evaluate(()=>shift.refresh())
+  await frames()
+  assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-label')),'My Dad Is a Robot')
+  await page.mouse.up()
+  assert.equal((await state()).selected,4)
+  assert.ok(await page.getByRole('button',{name:'Scan case',exact:true}).count())
 })
 
 test('guided store tour reaches every stop without writing a game save',async t=>{
