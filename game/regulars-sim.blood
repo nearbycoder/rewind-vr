@@ -1,0 +1,115 @@
+/// The twelve customer types share a small memory of earlier visits. Metadata comes from the catalog.
+namespace rewind
+
+fn taste(m: Title, guest: i32, i: i32) -> i32 {
+    if guest == 0 { return if m.genre == 2 && m.rating == 3 { 1000 } else if m.rating == 3 { 300 } else { 0 } }
+    if guest == 1 { return if m.rating > 1 || m.kind != 0 { -1000 } else if m.genre == 3 { 800 } else { 200 } }
+    if guest == 2 { return if m.kind == 0 && m.popularity < 65 { 220 } else { 0 } }
+    if guest == 3 { return if m.kind == 0 { 100 } else { 0 } }
+    if guest == 4 { return if i == 6 { 1400 } else if m.kind != 0 { 850 } else { 0 } }
+    if guest == 6 { return if m.genre == 7 { 600 } else if m.genre == 6 { 230 } else { 0 } }
+    if guest == 7 { return if m.genre == 1 || m.genre == 5 { 270 } else { 0 } }
+    if guest == 8 { return m.rare * 550 }
+    if guest == 9 { return (2013 - m.year) * 7 }
+    if guest == 10 { return if m.genre == 2 || m.genre == 6 { 530 } else { 0 } }
+    if guest == 11 { return if m.genre == 0 || m.genre == 4 { 200 } else { 0 } }
+    0
+}
+
+fn Store.find_request(mut s: Store) {
+    s.a.target = -1
+    if s.a.guest < 0 { return }
+    let best = -100000i32
+    for i in 0..s.stock.len() {
+        let t = s.stock[i]
+        if t.status != S_SHELF || !t.ready() { continue }
+        let m = s.titles[i]
+        let rank = s.a.roll(220) + m.popularity / 2
+        if s.a.mode != M_CHALLENGE { rank += taste(m, s.a.guest, i.to_i32()) }
+        if s.a.guest == 1 && (m.rating > 1 || m.kind == 1) { continue }
+        if i.to_i32() == s.a.promo { rank += 40 }
+        if s.a.year >= 2002 && t.format == F_DVD { rank += 50 }
+        if s.a.incident == EV_PANIC && m.genre == 4 { rank += 150 }
+        if i.to_i32() == s.a.last_title { rank -= 100 }
+        if rank > best { best = rank; s.a.target = i.to_i32() }
+    }
+    if s.a.mode == M_CAREER && s.a.day == 1 && s.a.tonight == 0 && s.a.missed == 0 &&
+       s.shelved(4) && s.stock[4].ready() { s.a.target = 4 }
+    if s.a.mode == M_NIGHTMARE && s.a.special >= 0 { s.a.target = s.a.special }
+}
+
+fn Store.loan_back(mut s: Store, id: i32, guest: i32) {
+    let i = id.to_u64()
+    let t = s.stock[i]
+    s.stock[i].status = S_BIN
+    let late_days = if guest == 9 { 782 } else { high(0, s.a.day - t.due) + s.a.roll(3) }
+    let fee = low(4995, late_days * s.a.late)
+    s.stock[i].fee = fee
+    s.a.due = fee
+    s.members[guest.to_u64()].debt = fee
+    s.stock[i].borrower = -1
+    if t.format == F_VHS && (guest == 3 || s.a.roll(4) != 0) {
+        s.stock[i].position = 95 + s.a.roll(146)
+    }
+    if s.a.roll(4) == 0 || guest == 3 { s.stock[i].damage = 1 + s.a.roll(2) }
+    if s.a.incident == EV_SWITCH && s.a.resolved == 0 { s.a.wrong_case = 1 }
+    s.a.return_id = id
+    s.a.guest = guest
+    s.a.phase = P_RETURN
+    let _ = s.pick(id)
+}
+
+fn Store.next_guest(mut s: Store) {
+    let mode = s.a.mode
+    s.a.clear_hands()
+    s.a.guest = -1
+    s.a.target = -1
+    s.a.return_id = -1
+    s.a.phase = P_REQUEST
+    s.a.hints = 0
+    s.a.verified = 0
+    s.a.card = 0
+    s.a.basket = 0
+    s.a.attempts = 0
+    s.a.due = 0
+    s.a.waived = 0
+    s.a.wrong_case = 0
+    s.a.guest_time = 0
+    if mode == M_ASMR || mode == M_ARCADE || mode == M_NIGHTMARE { return }
+    let first = s.a.day == 1 && s.a.tonight == 0 && s.a.missed == 0
+    let guest = s.a.roll(PATRONS.to_i32())
+    if guest == s.a.last_guest { guest = (guest + 1) % PATRONS.to_i32() }
+    if first && mode == M_CAREER { guest = 1 }
+    if mode == M_MIDNIGHT { guest = [11i32, 6, 8, 2, 10, 9, 3][s.a.roll(7).to_u64()] }
+    if mode == M_COLLECTOR && s.a.tonight % 3 == 0 { guest = 8 }
+    if s.a.incident == EV_COINS && s.a.resolved == 0 { guest = 9 }
+    s.a.guest = guest
+    s.a.snacks = s.a.roll(3)
+    if s.a.has(U_BOUTIQUE) && s.a.roll(3) == 0 { s.a.snacks = 3 + s.a.roll(2) }
+    s.a.customer_style = if mode == M_CHALLENGE { low(3, s.a.tonight / 3) } else { low(3, s.a.day / 4 + s.a.roll(2)) }
+    if mode != M_CHALLENGE && mode != M_RUSH {
+        // Only one return per visit. Overdue customers have priority.
+        for i in 0..s.stock.len() {
+            let t = s.stock[i]
+            if t.status == S_RENTED && t.due <= s.a.day {
+                let who = if s.a.incident == EV_COINS { 9 } else { t.borrower }
+                s.loan_back(i.to_i32(), who)
+                return
+            }
+        }
+        for i in 0..s.stock.len() {
+            if s.stock[i].status == S_BIN {
+                s.a.return_id = i.to_i32()
+                s.a.phase = P_RETURN
+                s.a.due = s.stock[i].fee
+                let _ = s.pick(s.a.return_id)
+                return
+            }
+        }
+    }
+    s.find_request()
+}
+
+fn Store.rated(s: Store) -> bool {
+    s.a.guest == 0 && s.valid(s.a.target) && s.titles[s.a.target.to_u64()].rating == 3
+}

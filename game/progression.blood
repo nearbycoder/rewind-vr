@@ -1,0 +1,198 @@
+/// A shift is one representative Friday per year. The rental ledger measures time in shifts.
+namespace rewind
+
+fn Store.fill_shelves(mut s: Store, starter: i32) {
+    let mode = s.a.mode
+    let all = mode == M_SANDBOX || mode == M_CHALLENGE || mode == M_ASMR || mode == M_ARCADE
+    let goal = if all { s.titles.len().to_i32() } else { starter }
+    let n = 0i32
+    // Include at least one title from each available genre before buying duplicates.
+    let seen = 0i32
+    for pass in 0..3u64 {
+        for i in 0..s.titles.len() {
+            if n >= goal { break }
+            let m = s.titles[i]
+            if s.stock[i].status != S_ABSENT { continue }
+            if m.year > s.a.year && mode != M_SANDBOX && mode != M_CHALLENGE { continue }
+            if pass == 0 && i >= 8 { continue }
+            if pass == 1 && (seen & (1i32 << m.genre)) != 0 { continue }
+            let kind = if m.kind == F_VHS && mode == M_LAST && i % 3 == 0 { F_DVD } else { m.kind }
+            s.acquire(i, kind)
+            seen = seen | (1i32 << m.genre)
+            n += 1
+        }
+    }
+    if mode == M_ASMR {
+        for i in 0..s.stock.len() {
+            if s.stock[i].status != S_SHELF { continue }
+            if i % 3 == 0 {
+                s.stock[i].status = S_BIN
+                if s.stock[i].format == F_VHS { s.stock[i].position = 180 + s.a.roll(61) }
+                if i % 9 == 6 { s.stock[i].damage = 1 }
+            } else if i % 5 == 0 { s.stock[i].status = S_MISPLACED }
+        }
+    }
+    if mode == M_CAREER {
+        // The previous owner left one loan outstanding and a repair for the second visit.
+        for i in 0..s.stock.len() {
+            if s.stock[i].status == S_SHELF && s.stock[i].format == F_VHS && i != 4 {
+                s.stock[i].status = S_RENTED
+                s.stock[i].borrower = 3
+                s.stock[i].due = 1
+                break
+            }
+        }
+    }
+    s.a.trophy = s.rares()
+}
+
+fn Store.start(mut s: Store, cfg: [i32], data: [i32]) -> bool {
+    if cfg.len() < 10 || data.len() < 8 * TITLE_WORDS || data.len() % TITLE_WORDS != 0 || data.len() > 1536 * TITLE_WORDS { return false }
+    let mode = cfg[0]
+    if mode < 0 || mode > M_DAILY || cfg[1] < 1988 || cfg[1] > 2012 { return false }
+    s.a = Ledger {
+        mode, year: cfg[1], start_year: cfg[1], day: 1, seed: high(1, cfg[2]), cash: limit(cfg[3], 0, 999999)
+        rep: 42, price: 299, late: 75, promo: -1, staffpick: -1, selected: -1, target: -1
+        guest: -1, last_guest: -1, last_title: -1, return_id: -1, qid: -1, power: 1
+        candy: 8, soda: 6, popcorn: 4, special: -1, eventmask: limit(cfg[5], 0, 4095)
+        night_limit: limit(cfg[6], 1, 100), quota_mod: limit(cfg[7], 0, 30), rent_mod: limit(cfg[8], -2000, 3000)
+        custom_goal: limit(cfg[9], 0, 990000)
+    }
+    s.titles.truncate(0)
+    s.members.truncate(0)
+    s.stock.truncate(0)
+    for i in 0..data.len() / TITLE_WORDS {
+        let title = Title.read(data, i * TITLE_WORDS)
+        if title.year < 1900 || title.year > 2012 || title.kind < 0 || title.kind > 1 ||
+           title.genre < 0 || title.genre >= 12 || title.popularity < 0 || title.popularity > 100 ||
+           title.rare < 0 || title.rare > 1 || title.rating < 0 || title.rating > 3 ||
+           title.rank < 0 || title.rank > 1536 { return false }
+        s.titles.push(title)
+        s.stock.push(Tape { borrower: -1 })
+    }
+    for i in 0..PATRONS { s.members.push(Member { liked: -1, active: if i % 2 == 0 { 1 } else { 0 } }) }
+    if mode == M_SANDBOX { s.a.upgrades = 4095; s.a.cash = 999999; s.a.shirt = 20; s.a.figure = 20 }
+    if mode == M_LAST { s.a.upgrades = (1i32 << U_DVD) | (1i32 << U_EXPAND) }
+    if mode == M_RUSH || mode == M_ARCADE || mode == M_CHALLENGE || mode == M_ASMR { s.a.upgrades = 4095 }
+    if mode == M_MIDNIGHT { s.a.theme = 1 }
+    if mode == M_DAILY { s.a.daily = s.a.roll(4); s.a.goal = 3 + s.a.roll(3) }
+    if mode == M_COLLECTOR { s.a.goal = 8 }
+    s.fill_shelves(limit(cfg[4], 10, 1536))
+    s.open_shift()
+    if mode == M_CAREER && s.a.day == 1 {
+        // The opening tutorial is a recommendation, followed by a physical return.
+        if s.a.return_id != -1 {
+            let i = s.a.return_id.to_u64()
+            s.stock[i] = Tape { format: F_VHS, status: S_RENTED, borrower: 3, due: 1, acquired: 1,
+                shelf: s.titles[i].rank, rarity: s.titles[i].rare }
+            s.members[3].debt = 0
+            s.a.clear_hands()
+            s.a.return_id = -1
+            s.a.due = 0
+            s.a.guest = 1
+            s.a.phase = P_REQUEST
+            s.find_request()
+        }
+    }
+    if mode == M_ASMR {
+        for i in 0..s.stock.len() {
+            if s.stock[i].status == S_BIN { let _ = s.pick(i.to_i32()); break }
+        }
+    }
+    if mode == M_NIGHTMARE { s.a.guest = 10 }
+    s.revision += 1
+    s.elapsed = 0.0
+    s.note = N_BEGUN
+    true
+}
+
+fn Store.open_shift(mut s: Store) {
+    s.a.tonight = 0
+    s.a.earnings = 0
+    s.a.expenses = 0
+    s.a.opening = s.a.cash
+    s.a.shift_time = 0
+    s.a.quota = if s.a.quota_mod > 0 { s.a.quota_mod } else { 3 + low(3, s.a.day / 4) }
+    s.a.event = 0
+    s.a.incident = EV_QUIET
+    s.a.resolved = 0
+    s.a.special = -1
+    s.a.qid = -1
+    s.a.online = 0
+    s.a.power = 1
+    s.a.machine = 0
+    s.a.highscore = 0
+    s.a.tickets = 0
+    s.a.bonus = 0
+    if s.a.day > 2 && !s.a.free() && s.a.roll(5) == 0 {
+        for i in 0..s.stock.len() {
+            if s.stock[i].status == S_RENTED && s.stock[i].due <= s.a.day {
+                s.stock[i].status = if s.a.roll(3) == 0 { S_STOLEN } else { S_MISSING }
+                s.a.loss += 1
+                break
+            }
+        }
+    }
+    s.draw_event()
+    s.next_guest()
+}
+
+fn Ledger.daily_ok(a: Ledger) -> bool {
+    if a.daily == 0 { return a.served >= a.goal }
+    if a.daily == 1 { return a.earnings >= a.goal * 475 }
+    if a.daily == 2 { return a.best >= a.goal }
+    a.orders >= 2 && a.served >= a.goal - 1 && a.cash >= 0
+}
+
+fn Store.close_shift(mut s: Store) -> i32 {
+    if s.a.phase == P_FINISHED || s.a.phase == P_CLOSED { return N_CANT_NOW }
+    if s.a.mode == M_NIGHTMARE || s.a.mode == M_ARCADE || s.a.mode == M_ASMR { return N_CANT_NOW }
+    if s.a.mode == M_RUSH || s.a.mode == M_CHALLENGE {
+        s.a.phase = P_FINISHED
+        s.a.ending = END_SCORE
+        return N_CLOSED
+    }
+    if s.a.hand != H_CLOSED || s.a.phase == P_RETURN || s.a.scanned > 0 { return N_NEED_SERVICE }
+    if s.a.tonight < s.a.quota && !s.a.free() {
+        let short = s.a.quota - s.a.tonight
+        s.a.respect(-short * 3)
+        s.a.missed += short
+    }
+    s.a.clear_hands()
+    s.a.phase = P_CLOSED
+    s.a.guest = -1
+    let daily_ok = s.a.daily_ok()
+    s.settle()
+    s.a.trophy = s.rares()
+    let end = END_NONE
+    if s.a.cash < 0 || s.a.rep == 0 { end = END_BANKRUPT }
+    if s.a.mode == M_DAILY { end = if daily_ok && s.a.cash >= 0 { END_VICTORY } else { END_DEFEAT } }
+    if end == END_NONE && s.a.mode == M_COLLECTOR && s.a.trophy >= s.a.goal { end = END_VICTORY }
+    if end == END_NONE && s.a.mode != M_SANDBOX && (s.a.day >= s.a.night_limit || s.a.year >= 2012) {
+        end = if s.a.rep >= 78 && (s.a.has(U_BOUTIQUE) || s.a.tickets > 0) { END_LANDMARK } else { END_SURVIVED }
+        if s.a.mode == M_COLLECTOR { end = END_DEFEAT }
+        if s.a.custom_goal > 0 { end = if s.a.cash >= s.a.custom_goal { END_VICTORY } else { END_DEFEAT } }
+    }
+    if end != END_NONE {
+        s.a.ending = end
+        s.a.phase = P_FINISHED
+    }
+    N_CLOSED
+}
+
+fn Store.advance(mut s: Store, op: i32) -> i32 {
+    if op == A_END { return s.close_shift() }
+    if op == A_BEGIN && s.a.phase == P_CLOSED {
+        s.a.day += 1
+        s.a.year = low(2012, s.a.year + 1)
+        s.open_shift()
+        return N_BEGUN
+    }
+    if op == A_NEXT && s.a.phase == P_RECEIPT {
+        if s.a.mode == M_CHALLENGE && s.a.tonight >= 10 { return s.close_shift() }
+        if s.a.mode == M_DAILY && s.a.tonight >= s.a.quota { return s.close_shift() }
+        s.next_guest()
+        return N_ARRIVED
+    }
+    N_BAD_STEP
+}

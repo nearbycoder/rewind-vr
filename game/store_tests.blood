@@ -1,0 +1,80 @@
+namespace rewind
+
+fn shop_for_test(mode: i32, seed: i32 = 177) -> Store {
+    let s = Store.blank()
+    let cfg = [mode, 1998, seed, 12800, 18, 2047, 15, 3, 0, 0]
+    let data = Vec<i32>.new()
+    for i in 0..48u64 {
+        let id = i.to_i32()
+        for v in [1982i32 + id % 17, if id % 5 == 1 { 1 } else { 0 }, id % 12, id % 8,
+                  if id == 4 { 1 } else { id % 4 }, 1 + id % 100, id % 7 / 6, id] { data.push(v) }
+    }
+    assert s.start(cfg, data)
+    s
+}
+
+test "checkout requires both scans and moves a real case to the loan ledger" {
+    let s = shop_for_test(M_CAREER)
+    assert s.a.target == 4
+    assert s.command(A_CHARGE,0,0) == N_NEED_SCAN
+    assert s.command(A_PICK,4,0) == N_PICKED
+    assert s.command(A_SCAN,0,0) == N_SCANNED
+    assert s.command(A_CHARGE,0,0) == N_NEED_CARD
+    assert s.command(A_CARD,0,0) == N_MEMBER
+    assert s.command(A_CHARGE,0,0) == N_PAID
+    assert s.a.cash == 13099 && s.stock[4].status == S_RENTED
+    assert s.command(A_CHARGE,0,0) == N_CANT_NOW
+    assert s.command(A_NEXT,0,0) == N_ARRIVED
+    assert s.a.phase == P_RETURN
+}
+
+test "the rewind motor cannot conceal damage or keep turning after eject" {
+    let s = shop_for_test(M_ASMR)
+    assert s.a.selected == 0
+    s.stock[0].damage = 1
+    assert s.command(A_OPEN_CASE,0,0) == N_OPENED
+    assert s.command(A_REMOVE,0,0) == N_REMOVED
+    assert s.command(A_LOAD,H_REWINDER,0) == N_BROKEN
+    assert s.command(A_REPAIR,1,0) == N_NOT_CHECKED
+    assert s.command(A_INSPECT,0,0) == N_CHECKED
+    assert s.command(A_REPAIR,1,0) == N_FIXED
+    assert s.command(A_LOAD,H_REWINDER,0) == N_LOADED
+    assert s.command(A_REWIND,0,0) == N_WINDING
+    let at = s.stock[0].position
+    s.tick(0.2)
+    assert s.stock[0].position < at
+    assert s.command(A_EJECT,0,0) == N_EJECTED
+    let stopped = s.stock[0].position
+    s.tick(0.2)
+    assert s.stock[0].position == stopped
+}
+
+test "snapshots reject broken data without mutating live stock" {
+    let s = shop_for_test(M_LAST)
+    let words = Vec<i32>.filled(s.words(), 0)
+    assert s.write(mut words)
+    assert s.read(words)
+    let at = 2u64 + LEDGER_WORDS + PATRONS * MEMBER_WORDS
+    words[at] = 220
+    assert !s.read(words)
+    assert s.stock[0].status != 220
+}
+
+test "guest age checks are authoritative" {
+    let s = shop_for_test(M_CAREER)
+    s.a.guest = 0
+    s.a.target = 3
+    assert s.command(A_CHOOSE,3,0) == N_NEED_ID
+    assert s.command(A_VERIFY,0,0) == N_VERIFIED
+    assert s.command(A_CHOOSE,3,0) == N_UNDERAGE
+    assert s.command(A_DENY,0,0) == N_REFUSED
+    assert s.stock[3].status == S_SHELF
+}
+
+test "a horror action cannot affect a normal shop" (seed: u64) {
+    let s = shop_for_test(M_CAREER, (seed % 10000).to_i32())
+    assert s.command(A_FIND,0,0) == N_CANT_NOW
+    assert s.command(A_WORLD,1,0) == N_CANT_NOW
+    assert s.command(A_RECORD,0,0) == N_CANT_NOW
+    assert s.a.realm == 0 && s.a.special == -1
+}

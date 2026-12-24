@@ -1,0 +1,191 @@
+/// Rental agreements, membership credit, and the counter's two scans.
+namespace rewind
+
+fn Ledger.qty(a: Ledger, sku: i32) -> i32 {
+    if sku == SN_CANDY { return a.candy }
+    if sku == SN_SODA { return a.soda }
+    if sku == SN_POPCORN { return a.popcorn }
+    if sku == SN_SHIRT { return a.shirt }
+    if sku == SN_FIGURE { return a.figure }
+    0
+}
+
+fn Ledger.add_qty(mut a: Ledger, sku: i32, n: i32) {
+    if sku == SN_CANDY { a.candy += n }
+    if sku == SN_SODA { a.soda += n }
+    if sku == SN_POPCORN { a.popcorn += n }
+    if sku == SN_SHIRT { a.shirt += n }
+    if sku == SN_FIGURE { a.figure += n }
+}
+
+fn Store.bill(s: Store) -> i32 {
+    if !s.valid(s.a.target) || s.a.guest < 0 { return 0 }
+    let a = s.a
+    let item = s.stock[a.target.to_u64()]
+    let price = a.price
+    if item.format == F_GAME { price += 125 }
+    if item.format == F_DVD { price += 75 }
+    if item.rarity > 0 { price += 100 }
+    if a.promo == a.target { price = high(75, price - 75) }
+    if a.has(U_LOYALTY) && s.members[a.guest.to_u64()].points >= 4 { price = 0 }
+    if a.event != 0 { price += 50 }
+    price
+}
+
+fn Ledger.extras(a: Ledger) -> i32 {
+    let total = 0i32
+    for i in 0..5u64 {
+        if (a.basket & (1i32 << i.to_i32())) != 0 { total += RETAIL[i] }
+    }
+    total
+}
+
+fn Store.receipt(mut s: Store, grade: i32, total: i32) {
+    s.a.last_guest = s.a.guest
+    s.a.last_title = s.a.target
+    s.a.last_total = total
+    s.a.last_fee = if grade > 0 { s.a.due } else { 0 }
+    s.a.last_extra = if grade > 0 { s.a.extras() } else { 0 }
+    s.a.last_grade = grade
+    s.a.tonight += 1
+    s.a.phase = P_RECEIPT
+    s.a.clear_hands()
+    if grade > 0 {
+        s.a.served += 1
+        s.a.streak += 1
+        s.a.best = high(s.a.best, s.a.streak)
+        s.a.correct += 1
+        s.a.score += 100 + low(10, s.a.streak) * 10 + high(0, 50 - s.a.guest_time / 10)
+        s.a.respect(if grade == 2 { 3 } else { 1 })
+    } else {
+        s.a.missed += 1
+        s.a.streak = 0
+        s.a.respect(-3)
+    }
+}
+
+fn Store.checkout(mut s: Store, op: i32, x: i32) -> i32 {
+    if s.a.guest < 0 || s.a.guest >= PATRONS.to_i32() { return N_CANT_NOW }
+    let guest = s.a.guest.to_u64()
+    if s.a.phase != P_REQUEST && s.a.phase != P_APPROVED && s.a.phase != P_RETURN { return N_CANT_NOW }
+    if op == A_ASK {
+        if x < 0 || x > 3 { return N_BAD_STEP }
+        if (s.a.hints & (1i32 << x)) != 0 { return N_ALREADY }
+        s.a.hints = s.a.hints | (1i32 << x)
+        if s.a.mode == M_CHALLENGE { s.a.score = high(0, s.a.score - 15) }
+        return N_ASKED
+    }
+    if op == A_VERIFY {
+        s.a.verified = 1
+        return N_VERIFIED
+    }
+    if op == A_WAIVE && s.a.due > 0 {
+        s.a.waived = s.a.due
+        s.a.due = 0
+        s.members[guest].debt = 0
+        s.a.respect(2)
+        if s.a.incident == EV_COINS { s.a.resolved = 1 }
+        return N_WAIVED
+    }
+    if op == A_DECLINE {
+        if s.a.phase == P_RETURN || s.a.hand != H_CLOSED { return N_NEED_SERVICE }
+        s.receipt(0, 0)
+        return N_DECLINED
+    }
+    if s.a.phase == P_RETURN { return N_NEED_SERVICE }
+    if op == A_DENY {
+        if s.a.verified == 0 { return N_NEED_ID }
+        if !s.rated() { return N_BAD_STEP }
+        s.a.basket = 0
+        s.a.due = 0
+        s.receipt(1, 0)
+        return N_REFUSED
+    }
+    if op == A_CARD {
+        if s.a.guest == 0 && s.a.verified == 0 { return N_NEED_ID }
+        if s.rated() { return N_UNDERAGE }
+        if s.members[guest].active == 0 {
+            s.members[guest].active = 1
+            s.a.loyalty += 1
+            s.a.score += 25
+        }
+        s.a.card = 1
+        return N_MEMBER
+    }
+    if op == A_SELL {
+        if x < 0 || x >= 5 { return N_UNKNOWN }
+        if (s.a.basket & (1i32 << x)) != 0 {
+            s.a.basket = s.a.basket & ~(1i32 << x)
+            return N_DOWN
+        }
+        if x >= 3 && !s.a.has(U_BOUTIQUE) { return N_NEED_UPGRADE }
+        if s.a.qty(x) < 1 { return N_OUT_OF_STOCK }
+        if x != s.a.snacks && s.a.rep < 65 { return N_NOT_INTERESTED }
+        s.a.basket = s.a.basket | (1i32 << x)
+        return N_SOLD
+    }
+    if op == A_SCAN || op == A_CHOOSE {
+        if !s.valid(s.a.target) { return N_OUT_OF_STOCK }
+        if s.a.hand != H_CLOSED { return N_BAD_STEP }
+        if s.a.scanned != 0 { return N_ALREADY }
+        if op == A_CHOOSE && x != s.a.selected {
+            let result = s.pick(x)
+            if result != N_PICKED { return result }
+        }
+        if !s.shelved(s.a.selected) { return N_NO_ITEM }
+        let id = s.a.selected.to_u64()
+        let t = s.stock[id]
+        if t.damage > 0 { return N_BROKEN }
+        if t.format == F_VHS && t.position > 0 { return N_NEED_REWIND }
+        if s.a.mode != M_CHALLENGE && s.a.guest == 0 && s.titles[id].rating == 3 {
+            return if s.a.verified == 0 { N_NEED_ID } else { N_UNDERAGE }
+        }
+        if s.a.selected != s.a.target {
+            s.a.attempts += 1
+            s.a.streak = 0
+            if s.a.mode == M_CHALLENGE || s.a.attempts >= 3 {
+                s.receipt(0, 0)
+                return N_WRONG_ANSWER
+            }
+            s.a.clear_hands()
+            s.a.respect(-1)
+            return N_NO_MATCH
+        }
+        if s.a.mode == M_CHALLENGE {
+            s.receipt(1, 0)
+            return N_CORRECT
+        }
+        if s.a.power == 0 { return N_NO_POWER }
+        if s.a.price > 450 + s.a.rep * 3 && s.a.mode != M_SANDBOX { return N_PRICEY }
+        s.a.scanned = 1
+        s.a.phase = P_APPROVED
+        return N_SCANNED
+    }
+    if op != A_CHARGE { return N_BAD_STEP }
+    if s.a.scanned == 0 || s.a.target != s.a.selected || !s.shelved(s.a.selected) { return N_NEED_SCAN }
+    if s.a.card == 0 { return N_NEED_CARD }
+    if s.a.power == 0 { return N_NO_POWER }
+    if s.a.incident == EV_CRASH && s.a.resolved == 0 { return N_BAD_CODE }
+    if s.a.incident == EV_COINS && s.a.resolved == 0 && s.a.due > 0 { return N_LATE }
+    let i = s.a.selected.to_u64()
+    let reward = s.a.has(U_LOYALTY) && s.members[guest].points >= 4
+    let total = s.bill() + s.a.extras() + s.a.due
+    for j in 0..5u64 {
+        if (s.a.basket & (1i32 << j.to_i32())) != 0 { s.a.add_qty(j.to_i32(), -1) }
+    }
+    s.a.earn(total)
+    s.members[guest].debt = 0
+    s.members[guest].visits += 1
+    s.members[guest].liked = s.a.selected
+    if s.a.has(U_LOYALTY) {
+        s.members[guest].points = if reward { 0 } else { s.members[guest].points + 1 }
+    }
+    s.stock[i].status = S_RENTED
+    s.stock[i].borrower = s.a.guest
+    s.stock[i].due = s.a.day + 1
+    s.stock[i].rents += 1
+    s.stock[i].fee = 0
+    let grade = if s.a.basket > 0 && s.a.attempts == 0 { 2i32 } else { 1i32 }
+    s.receipt(grade, total)
+    N_PAID
+}

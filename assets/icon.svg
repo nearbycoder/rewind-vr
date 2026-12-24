@@ -1,4 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#d97706"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">RV</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="26" fill="#111633"/>
+  <g transform="rotate(-10 64 64)">
+    <rect x="10" y="28" width="108" height="72" rx="8" fill="#ffbe21"/>
+    <path d="M11 78h106v9H11z" fill="#fc4264"/>
+    <path d="M11 87h106v6H11z" fill="#ff7744"/>
+    <rect x="17" y="35" width="94" height="38" rx="6" fill="#171b41"/>
+    <circle cx="34" cy="54" r="12" fill="#fff2c9"/><circle cx="94" cy="54" r="12" fill="#fff2c9"/>
+    <circle cx="34" cy="54" r="5" fill="#171b41"/><circle cx="94" cy="54" r="5" fill="#171b41"/>
+    <path d="m62 42-15 12 15 12zm15 0L62 54l15 12z" fill="#ffbe21"/>
+    <path d="M41 98 45 82H83L87 98" fill="#171b41"/>
+  </g>
 </svg>

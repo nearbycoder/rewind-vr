@@ -1,0 +1,242 @@
+/// The store's static architecture. All signs, jackets and small objects are instanced.
+namespace rewind
+
+const NO_ENTITY: bxr.Entity = bxr.Entity { slot: 0, gen: 0 }
+const DESK_Y: f32 = 0.955
+
+@derive(Copy)
+struct Zone {
+    where: bxr.input.Pose
+    size: math.Vec3
+    kind: i32
+    value: i32 = 0
+    desk: bool = false
+}
+
+@derive(Copy)
+struct Jacket {
+    face: bxr.Entity
+    shell: bxr.Entity
+    sticker: bxr.Entity
+    zone: u64
+    id: i32
+}
+
+struct Room {
+    kit: Kit
+    zones: Vec<Zone> = []
+    jackets: Vec<Jacket> = []
+    lights: Vec<bxr.Entity> = []
+    raindrops: Vec<bxr.Entity> = []
+    accents: Vec<bxr.Entity> = []
+    holiday: Vec<bxr.Entity> = []
+    tags: Vec<bxr.Entity> = []
+    fixtures: Vec<bxr.Entity> = []
+    paint: Vec<bxr.Entity> = []
+    curtains: Vec<bxr.Entity> = []
+    counter: bxr.Entity = NO_ENTITY
+    cash: bxr.Entity = NO_ENTITY
+    paper: bxr.Entity = NO_ENTITY
+    beam: bxr.Entity = NO_ENTITY
+    dial: bxr.Entity = NO_ENTITY
+    phone: bxr.Entity = NO_ENTITY
+    popcorn: bxr.Entity = NO_ENTITY
+    gum: bxr.Entity = NO_ENTITY
+    marquee: bxr.Entity = NO_ENTITY
+    outside: bxr.Entity = NO_ENTITY
+    feature: bxr.Entity = NO_ENTITY
+    staff: bxr.Entity = NO_ENTITY
+    button: bxr.Entity = NO_ENTITY
+    extension: bxr.Entity = NO_ENTITY
+    gate: bxr.Entity = NO_ENTITY
+    nightmare: bxr.Entity = NO_ENTITY
+    hideaway: bxr.Entity = NO_ENTITY
+    notice: bxr.Entity = NO_ENTITY
+    camera: bxr.Entity = NO_ENTITY
+    face: bxr.Entity = NO_ENTITY
+    screen: bxr.Entity = NO_ENTITY
+    overlay: bxr.Entity = NO_ENTITY
+    last_rev: u32 = 0
+    level: f32 = 0.0
+    last_theme: i32 = -1
+    last_power: i32 = -1
+    last_target: i32 = -1
+    last_loan: i32 = -1
+}
+
+fn Room.zone(mut room: Room, kind: i32, p: bxr.input.Pose, size: math.Vec3, value: i32 = 0, desk: bool = false) {
+    room.zones.push(Zone { where: p, size, kind, value, desk })
+}
+
+fn Room.wall(mut l: bxr.interact.Locomotion, p: math.Vec3, size: math.Vec3) {
+    let half = size.scale(0.5)
+    l.teleport.walls.push(math.Aabb.new(p.sub(half),p.add(half)))
+}
+
+fn clock_base(mut w: bxr.World, k: Kit, p: bxr.input.Pose) -> bxr.Entity {
+    // An anchor has unit scale. Parent it once to move the entire assembly.
+    let root = w.spawn(k.pivot, k.paint, p.pos)
+    w.set_rot(root,p.rot)
+    root
+}
+
+fn group_all(mut w: bxr.World, root: bxr.Entity, start: u64) {
+    for slot in start..w.slots() {
+        let .Some(e) = w.entity_at(slot) else { continue }
+        if e != root && w.parent_of(e).is_none() { w.attach(e,.Some(root)) }
+    }
+}
+
+fn Room.architecture(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
+    let k = r.kit
+    w.env.sky_top = v(0.81,0.75,1.10)
+    w.env.sky_horizon = v(0.65,0.52,0.77)
+    w.env.sky_ground = v(0.24,0.16,0.30)
+    w.env.sun_dir = v(-0.25,-0.81,-0.45)
+    w.env.sun_color = v(2.05,1.60,1.13)
+    w.env.exposure = 1.08
+    l.teleport.ground.push(bxr.interact.Ground { center: v(0.0,0.0,-3.25), half: math.Vec2.new(5.85,6.28) })
+    let _ = k.image(mut w,k.carpet,at(0.0,0.0,-3.25,0.0,-HALF),12.0,13.0)
+    let _ = k.box(mut w,at(0.0,3.71,-3.25),v(12.2,0.1,13.2),0xc5aca4)
+    for i in 0..11u64 {
+        let x = (i.to_f32()-5.0)*1.18
+        let _ = k.box(mut w,at(x,3.644,-3.25),v(0.026,0.035,13.0),0x8d7d8f)
+    }
+    for i in 0..12u64 {
+        let z = 3.23 - i.to_f32()*1.18
+        let _ = k.box(mut w,at(0.0,3.644,z),v(12.0,0.035,0.026),0x8d7d8f)
+    }
+    for i in 0..4u64 {
+        let x = -4.13 + i.to_f32()*2.75
+        for row in 0..4u64 {
+            let z = 1.45 - row.to_f32()*3.0
+            let _ = k.box(mut w,at(x,3.58,z),v(1.92,0.088,0.48),0x816778)
+            let _ = k.box(mut w,at(x,3.525,z),v(1.88,0.036,0.44),CREAM)
+            for rail in [-0.095f32,0.095] {
+                r.lights.push(k.lit(mut w,at(x,3.5,z+rail),v(1.79,0.025,0.163),0xffeca3))
+            }
+            r.lights.push(k.bloom(mut w,at(x,3.474,z,0.0,HALF),3.7,1.75,0xffdf84,0.33))
+        }
+    }
+    for sign in [-1.0f32,1.0] {
+        let side = at(sign*6.0,0.0,-3.25,-sign*HALF)
+        let _ = k.box(mut w,local(side,0.0,1.8,-0.05),v(13.15,3.8,0.1),NAVY)
+        Room.wall(mut l,side.point(v(0.0,1.6,0.0)),v(0.18,3.2,13.0))
+        r.paint.push(k.box(mut w,local(side,0.0,2.94,0.05),v(13.0,1.23,0.09),COBALT))
+        for i in 0..3u64 {
+            let y = 2.55 + 0.07 * i.to_f32()
+            let _ = k.lit(mut w,local(side,0.0,y,0.11),v(13.0,0.041,0.01),[PINK,GOLD,TEAL][i])
+        }
+        for i in 0..6u64 {
+            let x = i.to_f32()*2.05-5.1
+            let _ = k.box(mut w,local(side,x,3.055,0.118),v(1.55,0.54,0.061),INK)
+            let _ = k.image(mut w,k.signs,local(side,x,3.055,0.153),1.5,0.5,(i+1).to_i32())
+        }
+        let _ = k.box(mut w,local(side,0.0,0.1,0.05),v(13.0,0.2,0.14),INK)
+        let _ = k.box(mut w,local(side,0.0,3.48,0.085),v(13.0,0.26,0.17),INK)
+        r.accents.push(k.lit(mut w,local(side,0.0,3.42,0.19),v(13.0,0.052,0.04),GOLD))
+    }
+    let back = at(0.0,0.0,3.25,PI)
+    let _ = k.box(mut w,local(back,0.0,1.85,-0.04),v(12.1,3.8,0.1),INDIGO)
+    Room.wall(mut l,v(0.0,1.8,3.25),v(12.0,3.6,0.19))
+    for j in 0..3u64 {
+        let _ = k.box(mut w,local(back,0.0,2.0+j.to_f32()*0.15,0.025),v(12.0,0.13,0.04),[RED,GOLD,TEAL][j])
+    }
+    for i in 0..6u64 {
+        let p = local(back,i.to_f32()*1.83-4.575,1.85,0.09)
+        let _ = k.box(mut w,p,v(1.04,1.56,0.06),BLACK)
+        let _ = k.image(mut w,k.jackets,local(p,0.0,0.0,0.035),0.99,1.485,(i+2).to_i32())
+        let _ = k.image(mut w,k.signs,local(p,0.0,-0.98,0.033),0.82,0.205,21)
+    }
+    let _ = k.image(mut w,k.signs,local(back,0.0,3.0,0.09),3.8,0.83,0)
+    r.storefront(mut w,mut l)
+}
+
+fn Room.storefront(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
+    let k = r.kit
+    Room.wall(mut l,v(0.0,1.8,-9.72),v(12.0,3.6,0.13))
+    r.outside = k.image(mut w,k.street,at(0.0,1.94,-10.41),15.0,5.45)
+    let _ = k.box(mut w,at(0.0,3.28,-9.72),v(12.1,0.84,0.24),INK)
+    let _ = k.box(mut w,at(0.0,0.085,-9.72),v(12.1,0.17,0.19),DARK)
+    let _ = k.box(mut w,at(0.0,-0.06,-10.1),v(12.1,0.12,0.8),BLACK)
+    for i in 0..9u64 {
+        let x = -5.96 + i.to_f32()*1.49
+        let _ = k.box(mut w,at(x,1.5,-9.63),v(0.077,3.0,0.13),DARK)
+        let _ = k.box(mut w,at(x+0.03,1.5,-9.564),v(0.012,3.0,0.014),0x5b6f96)
+    }
+    let _ = k.box(mut w,at(0.0,2.46,-9.63),v(12.0,0.072,0.13),DARK)
+    let _ = k.box(mut w,at(0.0,1.04,-9.63),v(12.0,0.065,0.13),NAVY)
+    let _ = k.lit(mut w,at(0.0,2.92,-9.53),v(12.0,0.04,0.03),PINK)
+    r.marquee = k.image(mut w,k.signs,at(0.0,3.29,-9.58),3.15,0.65,0)
+    for x in [-0.17f32,0.17] {
+        let _ = k.tube(mut w,at(x,1.09,-9.51),0.044,0.48,CREAM)
+        let _ = k.box(mut w,at(x,1.09,-9.55),v(0.032,0.04,0.11),SILVER)
+    }
+    let _ = k.image(mut w,k.decals,at(2.3,1.97,-9.53),1.23,1.23,0)
+    r.lights.push(k.bloom(mut w,at(2.3,1.97,-9.49),2.2,1.5,PINK,0.26))
+    let _ = k.image(mut w,k.decals,at(-2.35,1.5,-9.54),0.94,0.94,2)
+    let _ = k.box(mut w,at(0.0,0.011,-8.9),v(2.94,0.02,1.1),INK)
+    let _ = k.image(mut w,k.signs,at(0.0,0.024,-8.9,0.0,-HALF),2.5,0.64,15)
+    for i in 0..98u64 {
+        let x = ((i*313) % 997).to_f32()*0.012 - 6.0
+        let h = 0.027 + (i%7).to_f32()*0.012
+        let e = k.box(mut w,at(x,1.3,-9.66,0.0,0.0,-0.12),v(0.005,h,0.004),0x85a8cc)
+        r.raindrops.push(e)
+    }
+    r.zone(Z_EXIT,at(0.0,1.4,-9.6),v(2.98,2.8,0.12))
+}
+
+fn Room.rack(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion,
+             root: bxr.input.Pose, cols: u64, rows: u64, first: i32, label: i32, side: bool = false, obstacle: bool = true) {
+    let k = r.kit
+    let width = cols.to_f32()*0.203+0.084
+    let height = rows.to_f32()*0.332+0.32
+    let thickness = 0.35
+    let _ = k.box(mut w,local(root,0.0,height*0.5,-0.083),v(width,height,0.17),NAVY)
+    let _ = k.box(mut w,local(root,0.0,0.106,0.034),v(width+0.052,0.21,0.49),INK)
+    let _ = k.dark(mut w,root,width+0.8,1.18,0.92)
+    if obstacle {
+        Room.wall(mut l,root.point(v(0.0,height*0.5,0.0)),if side { v(0.47,height,width) } else { v(width,height,0.47) })
+    }
+    for dir in [-1.0f32,1.0] {
+        let x = dir*(width*0.5-0.024)
+        let _ = k.box(mut w,local(root,x,height*0.5,0.033),v(0.064,height,0.422),COBALT,0.009)
+        let _ = k.box(mut w,local(root,x,height*0.5,0.247),v(0.038,height,0.012),GOLD)
+    }
+    let hdr = local(root,0.0,height+0.12,0.0)
+    let _ = k.box(mut w,hdr,v(width,0.306,thickness),INK,0.016)
+    let _ = k.image(mut w,k.signs,local(hdr,0.0,0.0,0.177),std.f32.min(width-0.04,1.39),0.296,label)
+    let _ = k.image(mut w,k.signs,hdr.compose(at(0.0,0.0,-0.177,PI)),std.f32.min(width-0.04,1.39),0.296,label)
+    r.accents.push(k.lit(mut w,local(hdr,0.0,-0.163,0.156),v(width,0.022,0.045),GOLD))
+    r.zone(Z_AISLE,local(hdr,0.0,0.0,0.161),v(width,0.34,0.08),label)
+    for row in 0..rows {
+        let y = 0.23 + row.to_f32()*0.332
+        let _ = k.box(mut w,local(root,0.0,y,0.076),v(width,0.038,0.314),0x181c48)
+        let _ = k.box(mut w,local(root,0.0,y+0.017,0.241),v(width,0.052,0.028),COBALT)
+        let _ = k.box(mut w,local(root,0.0,y+0.041,0.249),v(width,0.012,0.019),0x7da4e7)
+        for col in 0..cols {
+            let j = first + (row*cols+col).to_i32()
+            let x = (col.to_f32()-(cols.to_f32()-1.0)*0.5)*0.203
+            let back = root.compose(at(x,y+0.166,0.112,0.0,-0.104))
+            let shell = k.box(mut w,back,v(0.181,0.288,0.056),if j%7==0 { CREAM } else { BLACK })
+            let face = k.image(mut w,k.jackets,local(back,0.0,0.0,0.029),0.171,0.271,j%384)
+            let sticker = k.image(mut w,k.decals,back.compose(at(0.05,0.09,0.03,0.0,0.0,-0.15)),0.064,0.064,3)
+            r.jackets.push(Jacket { shell, face, sticker, zone: r.zones.len(), id: j })
+            r.zone(Z_SHELF,back,v(0.194,0.305,0.08),j)
+        }
+    }
+}
+
+fn Room.awning(mut r: Room, mut w: bxr.World, base: bxr.input.Pose, n: u64, title: i32) {
+    let k = r.kit
+    let width = n.to_f32()*0.235
+    for i in 0..n {
+        let x = 0.235*(i.to_f32()-(n.to_f32()-1.0)*0.5)
+        let color = if i%2==0 { RED } else { CREAM }
+        let _ = k.box(mut w, base.compose(at(x,0.0,0.0,0.0,0.32)),v(0.235,0.06,0.74),color)
+        let _ = k.box(mut w, local(base,x,-0.18,0.348),v(0.235,0.18,0.035),color)
+        let _ = k.orb(mut w, local(base,x,-0.258,0.348),v(0.235,0.108,0.044),color)
+    }
+    let _ = k.box(mut w, local(base,0.0,0.29,0.06),v(width,0.37,0.1),INK)
+    let _ = k.image(mut w,k.signs,local(base,0.0,0.29,0.114),1.67,0.364,title)
+}

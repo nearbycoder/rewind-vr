@@ -1,0 +1,107 @@
+namespace rewind
+
+fn tone(theme: i32) -> u32 {
+    [0x1748b8u32,0x361863,0x9c143e,0x0a6566,0x8b3c26][limit(theme,0,4).to_u64()]
+}
+
+fn Room.restock(mut r: Room, mut w: bxr.World, s: Store) {
+    if s.stock.is_empty() { return }
+    let a = s.a
+    let now = a.year
+    let count = s.stock.len().to_i32()
+    let promo = if a.promo >= 0 { a.promo } else { 1 }
+    let pick = if a.staffpick >= 0 { a.staffpick } else { 0 }
+    w.set_param(r.staff,pick.to_f32())
+    w.set_param(r.feature,promo.to_f32())
+    w.set_param(r.marquee,if a.location == 0 { 0.0 } else { 31.0 })
+    let expanded = a.has(U_EXPAND)
+    w.set_shown(r.extension,expanded)
+    w.set_shown(r.gate,!expanded)
+    for i in 0..r.jackets.len() {
+        let j = r.jackets[i]
+        let id = j.id % count
+        // A shop buys only some of the display jackets. The rest are distributor order cards.
+        // Do not advertise tomorrow's movies in a period career.
+        if s.titles[id.to_u64()].year > now && a.mode != M_SANDBOX {
+            for d in 1..s.stock.len() {
+                let next = (j.id + d.to_i32()*7) % count
+                if s.titles[next.to_u64()].year <= now { id = next; break }
+            }
+        }
+        let state = s.stock[id.to_u64()].status
+        let out = state == S_RENTED || state >= S_MISSING || id == a.selected
+        let empty = state == S_BIN || state == S_MISPLACED
+        let curse = a.mode == M_NIGHTMARE && a.spooky > 0 && i%11==0
+        w.set_shown(j.shell,!empty)
+        w.set_shown(j.face,!empty)
+        w.set_param(j.face,if curse { 2.0 } else { (id%384).to_f32() })
+        w.set_color(j.face,if out { ink(0x8486a3) } else if state == S_ABSENT { ink(0xdad8eb) } else { 0xffff_ffff })
+        w.set_shown(j.sticker,!empty && (out || s.titles[id.to_u64()].rare>0 || id==promo || id==pick))
+        w.set_param(j.sticker,if out { 3.0 } else { 5.0 })
+        r.zones[j.zone].value = id
+    }
+}
+
+fn approach(a: f32, b: f32, k: f32) -> f32 { a + (b-a)*std.f32.clamp(k,0.0,1.0) }
+
+fn glide(mut w: bxr.World, e: bxr.Entity, p: bxr.input.Pose, t: f32) {
+    let x = std.f32.clamp(t,0.0,1.0)
+    w.set_pos(e,w.pos(e).lerp(p.pos,x))
+    w.set_rot(e,w.rot(e).slerp(p.rot,x))
+}
+
+fn Room.animate(mut r: Room, mut w: bxr.World, s: Store, f: bxr.input.Frame, controls: [f32], age: f32) {
+    let a = s.a
+    let dt = f.dt
+    let time = f.time
+    let lit = a.power != 0
+    if r.last_rev != s.revision {
+        r.restock(mut w,s)
+        r.last_rev = s.revision
+    }
+    if r.last_theme != a.theme || r.last_power != a.power {
+        let tint = [GOLD,PINK,0xff7431u32,TEAL,CREAM][limit(a.theme,0,4).to_u64()]
+        for e in r.paint { w.set_color(e,ink(tone(a.theme))) }
+        for e in r.accents { w.set_color(e,ink(tint)); w.set_shown(e,lit) }
+        for e in r.lights { w.set_shown(e,lit) }
+        for e in r.holiday {
+            w.set_shown(e,a.year%3==0 || a.theme==2 || a.theme==4)
+            w.set_param(e,if a.theme==4 { 9.0 } else { 6.0 })
+        }
+        r.last_theme = a.theme
+        r.last_power = a.power
+    }
+    let eerie = a.mode == M_NIGHTMARE
+    let night = a.mode == M_MIDNIGHT || eerie || a.theme==1
+    w.env.exposure = if !lit { 0.19 } else if night { 0.64 } else { 1.08 }
+    w.env.sun_color = if !lit { v(0.13,0.19,0.58) } else if night { v(0.81,0.59,1.47) } else { v(1.97,1.66,1.3) }
+    let desk = std.f32.clamp(controls[0],-0.21,0.19)
+    if desk != r.level { w.set_pos(r.counter,v(0.0,desk,0.0)); r.level = desk }
+    for i in 0..r.raindrops.len() {
+        let e = r.raindrops[i]
+        let y = (time*(0.93+0.24*(i%6).to_f32())+i.to_f32()*0.757)%2.56
+        let p = w.pos(e)
+        w.set_pos(e,v(p.x,2.78-y,p.z))
+    }
+    let till = till_pose()
+    let paid = a.phase == P_RECEIPT && a.last_total > 0
+    let drawer = local(till,0.0,0.072,if paid { 0.32 } else { 0.107 })
+    glide(mut w,r.cash,drawer,dt*13.0)
+    let print = local(till,0.407,0.249,0.063)
+    let height = approach(w.scale(r.paper).y,if paid { 0.221 } else { 0.034 },dt*4.8)
+    w.set_scale(r.paper,v(0.121,height,1.0))
+    w.set_pos(r.paper,print.point(v(0.0,height*0.46-0.049,0.0)))
+    w.set_shown(r.beam,lit && ((s.note==N_SCANNED && age<0.28) || (s.note==N_MEMBER && age<0.16)))
+    let winding = a.motor != 0
+    let press = if winding { -0.013f32 } else { 0.0f32 }
+    glide(mut w,r.button,local(rewind_pose(),-0.04,0.051+press,0.085),dt*24.0)
+    let ring = if s.note == N_CALLED && age < 3.0 { 1.0f32 } else { 0.0f32 }
+    glide(mut w,r.phone,at(1.373-0.13*ring,1.001+0.22*ring,-0.366+0.09*ring,-0.17,0.0,ring*1.088),dt*9.0)
+    let knob = if s.note==N_GUMBALL { std.f32.min(1.0,age*2.7)*PI } else { 0.0f32 }
+    w.set_rot(r.gum,math.Quat.from_rotation_y(-HALF).mul(math.Quat.from_rotation_z(knob)))
+    let popping = if s.note==N_POPPED && age<1.8 { std.f32.sin(time*39.0).abs()*0.069 } else { 0.0f32 }
+    w.set_pos(r.popcorn,v(5.36,1.07+popping,-2.06))
+    for i in 0..r.tags.len() {
+        w.set_shown(r.tags[i],lit && (i==0 || (a.online>0 && (time*5.0+i.to_f32()*2.2)%5.0<3.5)))
+    }
+}

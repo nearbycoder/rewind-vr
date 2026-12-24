@@ -1,0 +1,146 @@
+/// A reusable family of injection-moulded monitors, decks and key banks.
+namespace rewind
+
+fn Room.crt(mut r: Room, mut w: bxr.World, p: bxr.input.Pose, width: f32, mat: bxr.MaterialId, color: u32, kind: i32, desk: bool = true) -> bxr.Entity {
+    let k = r.kit
+    let a = width
+    let _ = k.box(mut w,local(p,0.0,0.0,-a*0.25),v(a*0.83,a*0.69,a*0.41),color,a*0.053)
+    let _ = k.box(mut w,local(p,0.0,0.0,0.0),v(a,a*0.836,a*0.43),color,a*0.067)
+    let _ = k.box(mut w,local(p,0.0,a*0.019,a*0.211),v(a*0.891,a*0.704,a*0.066),0x504357,a*0.031)
+    let _ = k.box(mut w,local(p,0.0,a*0.018,a*0.222),v(a*0.852,a*0.656,a*0.069),DARK,a*0.032)
+    let display = k.image(mut w,mat,local(p,0.0,a*0.018,a*0.258),a*0.814,a*0.611)
+    let _ = k.lit(mut w,local(p,a*0.275,-a*0.366,a*0.218),v(a*0.03,a*0.016,0.007),TEAL)
+    let _ = k.box(mut w,local(p,a*0.356,-a*0.365,a*0.217),v(a*0.07,a*0.052,0.015),DARK,0.003)
+    for i in 0..16u64 {
+        let x = (i.to_f32()*0.019-0.367)*a
+        let _ = k.box(mut w,local(p,x,-a*0.36,a*0.216),v(0.004,a*0.033,0.004),DARK)
+    }
+    for j in [-1.0f32,1.0] {
+        for i in 0..5u64 {
+            let _ = k.box(mut w,local(p,j*a*0.501,(i.to_f32()-1.0)*0.017,-0.012),v(0.003,0.006,a*0.22),DARK)
+        }
+    }
+    r.zone(kind,local(p,0.0,0.0,-a*0.05),v(a,a*0.837,a*0.64),0,desk)
+    display
+}
+
+fn Room.deck(mut r: Room, mut w: bxr.World, p: bxr.input.Pose, kind: i32) {
+    let k = r.kit
+    let light = kind == Z_DVD
+    let _ = k.box(mut w,p,v(0.49,0.105,0.32),if light { SILVER } else { 0x262438 },0.009)
+    let _ = k.box(mut w,local(p,0.0,0.0,0.159),v(0.476,0.088,0.008),if light { 0xc8c0be } else { 0x413948 })
+    let _ = k.box(mut w,local(p,-0.05,0.017,0.165),v(0.27,0.039,0.011),BLACK,0.004)
+    let _ = k.box(mut w,local(p,-0.05,0.017,0.171),v(0.261,0.025,0.002),0x1c192b)
+    let _ = k.box(mut w,local(p,0.155,0.017,0.166),v(0.112,0.042,0.013),BLACK)
+    let _ = k.image(mut w,k.signs,local(p,0.155,0.017,0.173),0.106,0.027,18)
+    let _ = k.lit(mut w,local(p,-0.214,0.02,0.168),v(0.013,0.006,0.004),PINK)
+    for i in 0..7u64 {
+        let x = (i.to_f32()-3.0)*0.056
+        let key = local(p,x,-0.024,0.176)
+        let color = if i==0 { RED } else if i==2 { TEAL } else if i==5 { GOLD } else { SILVER }
+        let e = k.box(mut w,key,v(0.047,0.022,0.019),color,0.0035)
+        if i == 0 || i == 2 || i == 5 {
+            let op = if i==0 { Z_EJECT } else if i==2 { Z_PLAY } else { Z_REWIND }
+            r.zone(op,local(key,0.0,0.0,0.011),v(0.056,0.037,0.023),kind,true)
+            r.fixtures.push(e)
+        }
+    }
+    r.zone(kind,p,v(0.49,0.105,0.337),0,true)
+}
+
+fn Room.rewinder(mut r: Room, mut w: bxr.World, p: bxr.input.Pose) {
+    let k = r.kit
+    let _ = k.dark(mut w,local(p,0.0,-0.044,0.0),0.47,0.36,0.87)
+    let _ = k.box(mut w,p,v(0.33,0.089,0.239),0x272641,0.017)
+    let _ = k.box(mut w,local(p,0.0,0.032,-0.02),v(0.294,0.057,0.172),0x514a61,0.013)
+    let _ = k.box(mut w,local(p,0.0,0.058,-0.02),v(0.259,0.008,0.148),DARK)
+    for sign in [-1.0f32,1.0] {
+        let _ = k.tube(mut w,local(p,sign*0.058,0.065,-0.018),0.029,0.017,CREAM)
+        let _ = k.tube(mut w,local(p,sign*0.058,0.074,-0.018),0.013,0.004,INK)
+    }
+    let _ = k.image(mut w,k.signs,local(p,-0.034,0.005,0.12),0.199,0.05,17)
+    r.button = k.box(mut w,local(p,-0.04,0.051,0.085),v(0.114,0.025,0.049),GOLD,0.006)
+    let _ = k.box(mut w,local(p,0.088,0.051,0.085),v(0.068,0.025,0.049),RED,0.005)
+    let _ = k.image(mut w,k.signs,p.compose(at(-0.04,0.064,0.085,0.0,-HALF)),0.091,0.032,19)
+    let _ = k.lit(mut w,local(p,0.098,0.0,0.121),v(0.029,0.006,0.005),TEAL)
+    r.zone(Z_REWIND,local(p,-0.04,0.064,0.096),v(0.139,0.037,0.069),0,true)
+    r.zone(Z_EJECT,local(p,0.088,0.064,0.096),v(0.088,0.037,0.069),0,true)
+    r.zone(Z_DECK,p,v(0.34,0.116,0.244),0,true)
+}
+
+fn Room.till(mut r: Room, mut w: bxr.World, p: bxr.input.Pose) {
+    let k = r.kit
+    let _ = k.dark(mut w, p,0.82,0.73,0.95)
+    let _ = k.box(mut w,local(p,0.0,0.091,0.0),v(0.582,0.176,0.485),0xb1a58f,0.018)
+    let _ = k.box(mut w,local(p,0.0,0.077,0.244),v(0.546,0.115,0.015),DARK,0.006)
+    r.cash = clock_base(mut w,k,local(p,0.0,0.072,0.107))
+    let start = w.slots()
+    let _ = k.box(mut w,local(p,0.0,0.058,0.105),v(0.51,0.044,0.29),INK)
+    let _ = k.box(mut w,local(p,0.0,0.077,0.257),v(0.536,0.095,0.026),BEIGE,0.012)
+    let _ = k.box(mut w,local(p,0.0,0.086,0.278),v(0.163,0.027,0.019),SILVER,0.004)
+    for i in 0..4u64 {
+        let x = (i.to_f32()-1.5)*0.118
+        let _ = k.box(mut w,local(p,x,0.091,0.136),v(0.096,0.008,0.168),0x82b88c)
+        let _ = k.tube(mut w,local(p,x,0.095,0.089),0.031,0.004,CREAM)
+        let _ = k.box(mut w,local(p,x,0.097,0.148),v(0.093,0.01,0.008),SILVER)
+    }
+    group_all(mut w,r.cash,start)
+    let _ = k.box(mut w,local(p,0.0,0.195,-0.051),v(0.418,0.046,0.28),BEIGE,0.015)
+    let monitor = p.compose(at(0.0,0.417,-0.055,0.0,-0.095))
+    r.face = r.crt(mut w,monitor,0.493,k.terminal,0xead4b3,Z_PC)
+    let keys = p.compose(at(0.0,0.187,0.208,0.0,0.21))
+    let _ = k.box(mut w,keys,v(0.528,0.048,0.189),CREAM,0.01)
+    for row in 0..4u64 {
+        for col in 0..12u64 {
+            let x = (col.to_f32()-5.5)*0.042
+            let z = (row.to_f32()-1.5)*0.042
+            let color = if col==11 { if row==3 { RED } else { COBALT } } else if col >= 8 { GOLD } else if row==0 { 0xaa967c } else { 0xf4dbba }
+            let _ = k.box(mut w,local(keys,x,0.028,z),v(0.036,0.022,0.034),color,0.003)
+        }
+    }
+    r.zone(Z_REGISTER,local(p,0.0,0.159,0.19),v(0.58,0.18,0.279),0,true)
+    r.zone(Z_DRAWER,local(p,0.0,0.059,0.212),v(0.56,0.112,0.153),0,true)
+    // Receipt printer, a spool and a strip of perforated paper.
+    let printer = local(p,0.407,0.097,0.043)
+    let _ = k.box(mut w,printer,v(0.21,0.19,0.245),BEIGE,0.021)
+    let _ = k.tube(mut w,printer.compose(at(0.0,0.08,-0.051,0.0,0.0,HALF)),0.113,0.131,CREAM)
+    let _ = k.box(mut w,local(printer,0.0,0.099,0.016),v(0.157,0.018,0.032),BLACK)
+    r.paper = k.image(mut w,k.receipt,printer.compose(at(0.0,0.154,0.021,0.0,-0.19)),0.124,0.193)
+    r.zone(Z_RECEIPT,local(printer,0.0,0.062,0.0),v(0.207,0.327,0.27),0,true)
+}
+
+fn Room.scanner(mut r: Room, mut w: bxr.World, p: bxr.input.Pose) {
+    let k = r.kit
+    let _ = k.dark(mut w,p,0.281,0.322)
+    let _ = k.box(mut w,local(p,0.0,0.025,0.0),v(0.184,0.045,0.203),BLACK,0.019)
+    let _ = k.box(mut w,p.compose(at(0.0,0.099,-0.022,0.0,0.27)),v(0.069,0.165,0.072),INK,0.018)
+    let head = p.compose(at(0.0,0.185,0.017,0.0,0.38))
+    let _ = k.box(mut w,head,v(0.164,0.089,0.113),0x3e3946,0.015)
+    let _ = k.box(mut w,local(head,0.0,0.0,0.057),v(0.134,0.06,0.006),0x40091c)
+    let _ = k.lit(mut w,local(head,0.0,0.0,0.061),v(0.111,0.006,0.004),RED)
+    let _ = k.bloom(mut w,local(head,0.0,0.0,0.067),0.197,0.102,RED,0.62)
+    r.beam = k.lit(mut w,local(head,0.0,0.0,0.142),v(0.108,0.002,0.16),PINK)
+    r.zone(Z_SCANNER,local(p,0.0,0.124,0.047),v(0.196,0.26,0.246),0,true)
+}
+
+fn Room.telephone(mut r: Room, mut w: bxr.World, p: bxr.input.Pose) {
+    let k = r.kit
+    let _ = k.box(mut w,p,v(0.226,0.084,0.218),RED,0.021)
+    let _ = k.box(mut w,local(p,0.0,0.04,-0.071),v(0.209,0.064,0.072),0xa41b32,0.013)
+    r.phone = clock_base(mut w,k,p)
+    let first = w.slots()
+    let _ = k.box(mut w,local(p,0.0,0.132,-0.061),v(0.266,0.046,0.061),0xff3445,0.019)
+    for dir in [-1.0f32,1.0] {
+        let _ = k.tube(mut w,local(p,dir*0.103,0.107,-0.059),0.083,0.069,RED)
+        let _ = k.tube(mut w,local(p,dir*0.103,0.071,-0.059),0.087,0.013,0x951c47)
+    }
+    group_all(mut w,r.phone,first)
+    for key in 0..12u64 {
+        let _ = k.box(mut w,local(p,((key%3).to_f32()-1.0)*0.035,0.045,0.039+((key/3).to_f32()-1.5)*0.03),v(0.028,0.014,0.022),CREAM,0.003)
+    }
+    for i in 0..23u64 {
+        let t = i.to_f32()/22.0
+        let _ = part(mut w,k.hoop,k.paint,p.compose(at(-0.119-std.f32.sin(PI*t)*0.047,0.021+0.06*t,-0.062+0.146*t,0.0,HALF)),v(0.028,0.028,0.028),BLACK)
+    }
+    r.zone(Z_PHONE,local(p,0.0,0.042,0.0),v(0.276,0.229,0.228),0,true)
+}

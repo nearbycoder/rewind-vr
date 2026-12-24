@@ -1,0 +1,184 @@
+/// Cases and media follow distinct states. The same transitions serve hand tracking, gamepad and keys.
+namespace rewind
+
+fn Tape.ready(t: Tape) -> bool {
+    t.damage == 0 && (t.format != F_VHS || t.position == 0)
+}
+
+fn Ledger.clear_hands(mut a: Ledger) {
+    a.selected = -1
+    a.hand = H_CLOSED
+    a.checked = 0
+    a.repair = 0
+    a.motor = 0
+    a.playing = 0
+    a.scanned = 0
+}
+
+fn Store.pick(mut s: Store, id: i32) -> i32 {
+    if !s.valid(id) { return N_NO_ITEM }
+    let t = s.stock[id.to_u64()]
+    if t.status != S_SHELF && t.status != S_BIN && t.status != S_MISPLACED { return N_UNAVAILABLE }
+    if s.a.selected == id { return N_PICKED }
+    if s.a.hand != H_CLOSED || s.a.scanned != 0 { return N_BAD_STEP }
+    if s.a.phase == P_RETURN && s.a.return_id != id { return N_NEED_SERVICE }
+    s.a.clear_hands()
+    s.a.selected = id
+    N_PICKED
+}
+
+fn Store.file_case(mut s: Store, aisle: i32, order: i32) -> i32 {
+    let i = s.a.selected.to_u64()
+    let t = s.stock[i]
+    let m = s.titles[i]
+    if s.a.hand != H_CLOSED || s.a.scanned != 0 { return N_BAD_STEP }
+    if t.status == S_BIN && s.a.checked == 0 { return N_NOT_CHECKED }
+    if t.damage != 0 { return N_BROKEN }
+    if t.format == F_VHS && t.position != 0 { return N_NEED_REWIND }
+    if aisle != m.genre || order != m.rank { return N_WRONG_BIN }
+    s.stock[i].shelf = m.rank
+    s.stock[i].status = S_SHELF
+    if t.status == S_MISPLACED || t.status == S_BIN {
+        s.a.sorted += 1
+        if s.a.sorted % 3 == 0 { s.a.respect(1) }
+        s.a.score += 20
+    }
+    if s.a.phase == P_RETURN && s.a.selected == s.a.return_id {
+        s.a.service += 1
+        s.a.clear_hands()
+        if s.a.mode == M_ASMR {
+            s.a.return_id = -1
+            s.a.guest = -1
+            s.a.phase = P_REQUEST
+        } else {
+            s.a.phase = P_REQUEST
+            s.a.return_id = -1
+            s.find_request()
+        }
+    } else { s.a.clear_hands() }
+    N_FILED
+}
+
+fn Store.handle(mut s: Store, op: i32, x: i32, y: i32) -> i32 {
+    if op == A_PICK { return s.pick(x) }
+    if !s.valid(s.a.selected) { return N_NO_ITEM }
+    let i = s.a.selected.to_u64()
+    let t = s.stock[i]
+    let h = s.a.hand
+    if op == A_PUT_DOWN {
+        if h != H_CLOSED || s.a.scanned != 0 { return N_BAD_STEP }
+        s.a.clear_hands()
+        return N_DOWN
+    }
+    if op == A_OPEN_CASE && h == H_CLOSED && s.a.scanned == 0 {
+        s.a.hand = H_OPEN
+        return N_OPENED
+    }
+    if op == A_REMOVE && h == H_OPEN {
+        s.a.hand = H_OUTSIDE
+        return N_REMOVED
+    }
+    if op == A_INSPECT && h == H_OUTSIDE {
+        if s.a.wrong_case != 0 && s.a.return_id == s.a.selected { return N_BAD_CODE }
+        s.a.checked = 1
+        return N_CHECKED
+    }
+    if op == A_REPAIR && h == H_OUTSIDE {
+        if s.a.checked == 0 { return N_NOT_CHECKED }
+        if t.damage == 0 { return N_ALREADY }
+        // Kits have a cleaning pass and a second mechanical fix on severe damage.
+        if x != t.damage { return N_BAD_FORMAT }
+        s.a.repair += 1
+        s.stock[i].damage = t.damage - 1
+        if t.damage == 1 { s.a.service += 1; s.a.score += 15 }
+        return N_FIXED
+    }
+    if op == A_LOAD && h == H_OUTSIDE {
+        if t.damage != 0 { return N_BROKEN }
+        if t.status == S_BIN && s.a.checked == 0 { return N_NOT_CHECKED }
+        if x == H_REWINDER && t.format != F_VHS { return N_BAD_FORMAT }
+        if x == H_CONSOLE && t.format != F_GAME { return N_BAD_FORMAT }
+        if x == H_PLAYER && t.format == F_GAME { return N_BAD_FORMAT }
+        if x < H_REWINDER || x > H_CONSOLE { return N_BAD_FORMAT }
+        s.a.hand = x
+        return N_LOADED
+    }
+    if op == A_REWIND && (h == H_REWINDER || h == H_PLAYER) {
+        if s.a.power == 0 { return N_NO_POWER }
+        if t.format != F_VHS { return N_BAD_FORMAT }
+        if s.a.motor != 0 { return N_ALREADY }
+        if s.a.incident == EV_JAM && s.a.resolved == 0 && t.rarity > 0 {
+            s.stock[i].damage = 2
+            s.a.checked = 0
+            s.a.playing = 0
+            s.a.resolved = 1
+            return N_BROKEN
+        }
+        if t.damage > 0 { return N_BROKEN }
+        if t.position == 0 { return N_ALREADY }
+        s.a.playing = 0
+        s.a.motor = 1
+        return N_WINDING
+    }
+    if op == A_EJECT && h >= H_REWINDER {
+        s.a.hand = H_OUTSIDE
+        s.a.motor = 0
+        s.a.playing = 0
+        return N_EJECTED
+    }
+    if op == A_PLAY && (h == H_PLAYER || h == H_CONSOLE) {
+        if s.a.power == 0 { return N_NO_POWER }
+        if t.damage > 0 { return N_BROKEN }
+        if t.position >= 240 && t.format == F_VHS { return N_NEED_REWIND }
+        if t.format != F_VHS && t.position >= 240 { s.stock[i].position = 0 }
+        s.a.motor = 0
+        s.a.playing = 1
+        return N_PLAYING
+    }
+    if op == A_PAUSE && (s.a.playing != 0 || s.a.motor != 0) {
+        s.a.playing = 0
+        s.a.motor = 0
+        return N_PAUSED
+    }
+    if op == A_SCRUB && h == H_PLAYER && s.a.motor == 0 {
+        s.stock[i].position = limit(t.position + limit(x, -50, 50), 0, 240)
+        return N_SET
+    }
+    if op == A_PACK && h == H_OUTSIDE {
+        s.a.hand = H_OPEN
+        return N_PACKED
+    }
+    if op == A_CLOSE_CASE && h == H_OPEN {
+        s.a.hand = H_CLOSED
+        return N_SEALED
+    }
+    if op == A_SHELVE { return s.file_case(x, y) }
+    N_BAD_STEP
+}
+
+fn Store.deck_step(mut s: Store, ticks: i32) {
+    if s.a.power == 0 || !s.valid(s.a.selected) { return }
+    let i = s.a.selected.to_u64()
+    if s.a.motor != 0 {
+        let speed = if s.a.has(U_DECK) { 16i32 } else { 8i32 }
+        s.stock[i].position = high(0, s.stock[i].position - ticks * speed)
+        if s.stock[i].position == 0 {
+            s.a.motor = 0
+            s.a.reel_count += 1
+            s.note = N_REWOUND
+            if s.a.mode == M_NIGHTMARE && s.a.watched == 1 && s.a.selected == s.a.special {
+                s.a.watched = 2
+            }
+        }
+    } else if s.a.playing != 0 && s.a.hand == H_PLAYER {
+        s.stock[i].position = low(240, s.stock[i].position + ticks)
+        if s.a.mode == M_NIGHTMARE && s.a.selected == s.a.special && s.stock[i].position >= 50 && s.a.watched == 0 {
+            s.a.watched = 1
+            s.note = N_WATCHED
+        }
+        if s.stock[i].position >= 240 {
+            s.a.playing = 0
+            s.note = N_STOPPED
+        }
+    }
+}

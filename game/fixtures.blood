@@ -1,0 +1,159 @@
+/// Shared meshes, instanced materials, and local frames for shop fittings. World units are metres.
+namespace rewind
+
+const PI: f32 = 3.14159265
+const HALF: f32 = 1.57079633
+const INK: u32 = 0x171733
+const NAVY: u32 = 0x142963
+const COBALT: u32 = 0x164eb7
+const INDIGO: u32 = 0x3a3192
+const GOLD: u32 = 0xffb824
+const YELLOW: u32 = 0xffda47
+const PINK: u32 = 0xff4478
+const RED: u32 = 0xdc2e43
+const TEAL: u32 = 0x27ddce
+const VIOLET: u32 = 0x9250cd
+const CREAM: u32 = 0xffedc7
+const WHITE: u32 = 0xffffff
+const DARK: u32 = 0x111122
+const BLACK: u32 = 0x0e0c1b
+const SILVER: u32 = 0x9cacc7
+const BEIGE: u32 = 0xdac5a6
+const WOOD: u32 = 0xbf6839
+const WALNUT: u32 = 0x743a35
+
+fn v(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+fn rgb(h: u32) -> math.Vec3 {
+    let c = v((h >> 16).to_f32(), ((h >> 8) & 255).to_f32(), (h & 255).to_f32()).scale(0.0039215686)
+    c.mul(c)
+}
+fn ink(h: u32, opacity: f32 = 1.0) -> u32 {
+    let c = rgb(h)
+    bxr.rgba(c.x, c.y, c.z, opacity)
+}
+fn at(x: f32, y: f32, z: f32, yaw: f32 = 0.0, pitch: f32 = 0.0, roll: f32 = 0.0) -> bxr.input.Pose {
+    bxr.input.Pose { pos: v(x,y,z), rot: math.Quat.from_rotation_y(yaw).mul(math.Quat.from_rotation_x(pitch)).mul(math.Quat.from_rotation_z(roll)) }
+}
+fn local(base: bxr.input.Pose, x: f32, y: f32, z: f32) -> bxr.input.Pose {
+    bxr.input.Pose { pos: base.point(v(x,y,z)), rot: base.rot }
+}
+fn place(mut w: bxr.World, e: bxr.Entity, p: bxr.input.Pose) {
+    w.set_pos(e, p.pos)
+    w.set_rot(e, p.rot)
+}
+fn pose(w: bxr.World, e: bxr.Entity) -> bxr.input.Pose {
+    bxr.input.Pose { pos: w.pos(e), rot: w.rot(e) }
+}
+
+@derive(Copy)
+struct Kit {
+    pivot: bxr.MeshId
+    cube: bxr.MeshId
+    soft: bxr.MeshId
+    sheet: bxr.MeshId
+    rod: bxr.MeshId
+    ball: bxr.MeshId
+    hoop: bxr.MeshId
+    paint: bxr.MaterialId
+    plastic: bxr.MaterialId
+    lamp: bxr.MaterialId
+    glass: bxr.MaterialId
+    jackets: bxr.MaterialId
+    signs: bxr.MaterialId
+    decals: bxr.MaterialId
+    carpet: bxr.MaterialId
+    street: bxr.MaterialId
+    video: bxr.MaterialId
+    arcade: bxr.MaterialId
+    terminal: bxr.MaterialId
+    panel: bxr.MaterialId
+    camera: bxr.MaterialId
+    closeup: bxr.MaterialId
+    portal: bxr.MaterialId
+    ghost: bxr.MaterialId
+    shadow: bxr.MaterialId
+    receipt: bxr.MaterialId
+    aisle: bxr.MaterialId
+}
+
+fn picture(mut w: bxr.World, tex: u32, columns: f32 = 1.0, rows: f32 = 1.0, alpha: bool = false, repeat: bool = false) -> bxr.MaterialId {
+    let flags = if alpha { bxr.abi.MATF_BLEND | bxr.abi.MATF_NO_DEPTH_WRITE } else { 0u32 }
+    w.material(bxr.Material {
+        shade: bxr.abi.SHADE_UNLIT, texture: tex, flags
+        params: math.Vec4.new(1.0, columns, rows, if repeat { 43.0 } else { 42.0 })
+    })
+}
+fn Kit.new(mut w: bxr.World) -> Kit {
+    let pivot = w.mesh(bxr.geo.cuboid(math.Vec3.splat(0.001)))
+    let cube = w.mesh(bxr.geo.cuboid(math.Vec3.ONE))
+    let soft = w.mesh(bxr.geo.soft_box())
+    let sheet = w.mesh(bxr.geo.quad(1.0, 1.0))
+    let rod = w.mesh(bxr.geo.cylinder(0.5,1.0,14))
+    let ball = w.mesh(bxr.geo.icosphere(0.5,1))
+    let hoop = w.mesh(bxr.geo.torus(0.44,0.06,20,6))
+    let paint = w.material(bxr.Material { roughness: 0.68 })
+    let plastic = w.material(bxr.Material { flags: bxr.abi.MATF_ROUND, roughness: 0.33 })
+    let lamp = w.material(bxr.Material { shade: bxr.abi.SHADE_UNLIT, color: math.Vec3.splat(5.0) })
+    let glass = w.material(bxr.Material {
+        shade: bxr.abi.SHADE_LIT, roughness: 0.19, opacity: 0.19
+        flags: bxr.abi.MATF_BLEND | bxr.abi.MATF_NO_DEPTH_WRITE | bxr.abi.MATF_TWO_SIDED
+    })
+    let jackets = picture(mut w,2,24.0,16.0)
+    let signs = picture(mut w,3,4.0,8.0)
+    let decals = picture(mut w,4,4.0,4.0,true)
+    let carpet = picture(mut w,5,5.5,6.5,false,true)
+    let street = picture(mut w,6)
+    let video = picture(mut w,7)
+    let arcade = picture(mut w,8)
+    let terminal = picture(mut w,9)
+    let panel = picture(mut w,10)
+    let camera = picture(mut w,11)
+    let closeup = picture(mut w,12)
+    let portal = picture(mut w,13,1.0,3.0)
+    let ghost = picture(mut w,14,1.0,1.0,true)
+    let shadow = picture(mut w,15,1.0,1.0,true)
+    let receipt = picture(mut w,16)
+    let aisle = picture(mut w,17,3.0,3.0)
+    Kit { pivot, cube, soft, sheet, rod, ball, hoop, paint, plastic, lamp, glass, jackets, signs, decals,
+        carpet, street, video, arcade, terminal, panel, camera, closeup, portal, ghost, shadow, receipt, aisle }
+}
+
+fn part(mut w: bxr.World, mesh: bxr.MeshId, mat: bxr.MaterialId, p: bxr.input.Pose, size: math.Vec3, color: u32, param: f32 = 0.0) -> bxr.Entity {
+    let e = w.spawn(mesh, mat, p.pos)
+    w.set_scale(e, size)
+    w.set_rot(e, p.rot)
+    w.set_color(e, ink(color))
+    w.set_param(e, param)
+    e
+}
+fn Kit.box(k: Kit, mut w: bxr.World, p: bxr.input.Pose, size: math.Vec3, color: u32, r: f32 = 0.0) -> bxr.Entity {
+    if r > 0.0 { return part(mut w, k.soft, k.plastic, p, size, color, r) }
+    part(mut w, k.cube, k.paint, p, size, color)
+}
+fn Kit.lit(k: Kit, mut w: bxr.World, p: bxr.input.Pose, size: math.Vec3, color: u32) -> bxr.Entity {
+    part(mut w, k.cube, k.lamp, p, size, color)
+}
+fn Kit.image(k: Kit, mut w: bxr.World, mat: bxr.MaterialId, p: bxr.input.Pose, width: f32, height: f32, id: i32 = 0, color: u32 = WHITE) -> bxr.Entity {
+    part(mut w, k.sheet, mat, p, v(width,height,1.0), color, id.to_f32())
+}
+fn Kit.tube(k: Kit, mut w: bxr.World, p: bxr.input.Pose, diameter: f32, length: f32, color: u32) -> bxr.Entity {
+    part(mut w, k.rod, k.paint, p, v(diameter,length,diameter), color)
+}
+fn Kit.orb(k: Kit, mut w: bxr.World, p: bxr.input.Pose, size: math.Vec3, color: u32) -> bxr.Entity {
+    part(mut w,k.ball,k.paint,p,size,color)
+}
+fn Kit.dark(k: Kit, mut w: bxr.World, p: bxr.input.Pose, width: f32, depth: f32, strength: f32 = 0.7) -> bxr.Entity {
+    let e = k.image(mut w,k.shadow,p.compose(at(0.0,0.002,0.0,0.0,-HALF)),width,depth)
+    w.set_color(e, ink(WHITE,strength))
+    e
+}
+fn Kit.bloom(k: Kit, mut w: bxr.World, p: bxr.input.Pose, width: f32, height: f32, color: u32, intensity: f32 = 0.4) -> bxr.Entity {
+    let e = k.image(mut w,k.ghost,p,width,height)
+    w.set_color(e, ink(color,intensity))
+    e
+}
+
+fn stripe(i: u64) -> u32 {
+    [0xffbe19u32,0xdd2855,0x2374ce,0xff7124,0x333557,0x3bddbb,0xe6d6aa,0x7730b5,
+     0xd63635,0x3084ba,0x342444,0x1ba5c1,0xe76694,0xfee963,0xef3c27,0xfbb472][i % 16]
+}

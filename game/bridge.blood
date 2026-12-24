@@ -1,0 +1,135 @@
+/// Persist data, never executable code or raw engine memory. Only accept well-formed snapshots.
+namespace rewind
+
+fn Store.words(s: Store) -> u64 { 2 + LEDGER_WORDS + PATRONS * MEMBER_WORDS + s.stock.len() * TAPE_WORDS }
+
+fn Store.write(s: Store, mut data: [i32]) -> bool {
+    if data.len() < s.words() || s.stock.is_empty() { return false }
+    data[0] = VERSION
+    data[1] = s.stock.len().to_i32()
+    s.a.write(mut data, 2)
+    let at = 2u64 + LEDGER_WORDS
+    for i in 0..PATRONS {
+        s.members[i].write(mut data, at)
+        at += MEMBER_WORDS
+    }
+    for i in 0..s.stock.len() {
+        s.stock[i].write(mut data, at)
+        at += TAPE_WORDS
+    }
+    true
+}
+
+fn within(x: i32, bottom: i32, top: i32) -> bool { x >= bottom && x <= top }
+
+fn Store.read(mut s: Store, data: [i32]) -> bool {
+    if data.len() != s.words() || data[0] != VERSION || data[1] != s.stock.len().to_i32() || s.stock.is_empty() { return false }
+    let a = Ledger.read(data, 2)
+    let last = data[1] - 1
+    if a.mode != s.a.mode || !within(a.year, 1988, 2012) || !within(a.day, 1, 100000) ||
+       !within(a.phase, P_REQUEST, P_FINISHED) || !within(a.hand, H_CLOSED, H_CONSOLE) ||
+       !within(a.guest, -1, PATRONS.to_i32() - 1) || !within(a.last_guest, -1, PATRONS.to_i32() - 1) ||
+       !within(a.upgrades, 0, 4095) || !within(a.ending, END_NONE, END_SOLVED) ||
+       !within(a.spooky, 0, 3) || !within(a.realm, 0, 3) || !within(a.clue, 0, 2) ||
+       !within(a.price, 75, 995) || !within(a.late, 0, 500) || !within(a.qprice, 0, 100000) ||
+       !within(a.cash, -999999, 99000000) || !within(a.rep, 0, 100) ||
+       !within(a.basket, 0, 31) || !within(a.event, 0, 3) || !within(a.incident, 0, EV_FOOTAGE) ||
+       !within(a.theme, 0, 4) || !within(a.snacks, 0, 4) || !within(a.deal, 0, 2) ||
+       !within(a.quota, 1, 30) || !within(a.daily, 0, 3) || !within(a.rent_mod, -2000, 3000) { return false }
+    if a.mode != M_NIGHTMARE && (a.realm != 0 || a.spooky != 0 || a.incident == EV_FOOTAGE) { return false }
+    if a.hand != H_CLOSED && a.selected < 0 { return false }
+    if a.phase == P_RETURN && (a.selected < 0 || a.return_id != a.selected) { return false }
+    for id in [a.selected, a.target, a.promo, a.staffpick, a.qid, a.return_id, a.last_title, a.special] {
+        if !within(id, -1, last) { return false }
+    }
+    // Keep headroom for all arithmetic, even when the save came from another device.
+    for i in 2..LEDGER_WORDS + 2 {
+        if !within(data[i], -99000000, 99000000) && data[i] != a.seed { return false }
+    }
+    let at = 2u64 + LEDGER_WORDS
+    for i in 0..PATRONS {
+        let m = Member.read(data, at)
+        if !within(m.debt, 0, 4995) || !within(m.points, 0, 4) || !within(m.visits, 0, 999999) ||
+           !within(m.liked, -1, last) { return false }
+        at += MEMBER_WORDS
+    }
+    for i in 0..s.stock.len() {
+        let t = Tape.read(data, at)
+        if !within(t.status, S_ABSENT, S_STOLEN) || !within(t.format, F_VHS, F_DVD) || !within(t.rarity, 0, 1) ||
+           !within(t.damage, 0, 2) || !within(t.position, 0, 240) || !within(t.rents, 0, 999999) ||
+           !within(t.due, 0, 100001) || !within(t.fee, 0, 4995) ||
+           !within(t.borrower, if t.status == S_RENTED { 0 } else { -1 }, PATRONS.to_i32() - 1) { return false }
+        if i.to_i32() == a.selected && t.status != S_BIN && t.status != S_SHELF && t.status != S_MISPLACED { return false }
+        at += TAPE_WORDS
+    }
+    s.a = a
+    at = 2 + LEDGER_WORDS
+    for i in 0..PATRONS {
+        s.members[i] = Member.read(data, at)
+        at += MEMBER_WORDS
+    }
+    for i in 0..s.stock.len() {
+        s.stock[i] = Tape.read(data, at)
+        at += TAPE_WORDS
+    }
+    s.elapsed = 0.0
+    s.revision += 1
+    s.note = N_OK
+    true
+}
+
+@export("store_start")
+pub fn store_start(h: u64, cfg: [i32], titles: [i32]) -> i32 {
+    let (lease, s) = open(h)
+    let fresh = Store.blank()
+    let ok = fresh.start(cfg, titles)
+    if ok { s.game.store = fresh }
+    close(move lease, move s)
+    if ok { 1 } else { 0 }
+}
+
+@export("store_command")
+pub fn store_command(h: u64, op: i32, x: i32, y: i32) -> i32 {
+    let (lease, s) = open(h)
+    let result = s.game.store.command(op, x, y)
+    close(move lease, move s)
+    result
+}
+
+@export("store_revision")
+pub fn store_revision(h: u64) -> u32 {
+    let (lease, s) = open(h)
+    let result = s.game.store.revision
+    close(move lease, move s)
+    result
+}
+
+@export("store_step")
+pub fn store_step(h: u64, dt: f32) {
+    let (lease, s) = open(h)
+    s.game.store.tick(dt)
+    close(move lease, move s)
+}
+
+@export("store_read")
+pub fn store_read(h: u64, mut data: [i32]) -> i32 {
+    let (lease, s) = open(h)
+    let ok = s.game.store.write(mut data)
+    let n = s.game.store.words()
+    if data.len() >= n + 4 {
+        data[n] = s.game.store.note
+        data[n + 1] = s.game.store.bill()
+        data[n + 2] = s.game.store.a.extras()
+        data[n + 3] = if s.game.store.rated() { 1 } else { 0 }
+    }
+    close(move lease, move s)
+    if ok { n.to_i32() } else { 0 }
+}
+
+@export("store_restore")
+pub fn store_restore(h: u64, data: [i32]) -> i32 {
+    let (lease, s) = open(h)
+    let ok = s.game.store.read(data)
+    close(move lease, move s)
+    if ok { 1 } else { 0 }
+}

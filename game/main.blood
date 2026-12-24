@@ -1,0 +1,63 @@
+/// The shift, the room and the hands all live in a single Blood XR world.
+namespace rewind
+
+pub const WANTS: u32 = bxr.abi.WANT_VR | bxr.abi.WANT_HANDS | bxr.abi.WANT_NO_MENU
+
+struct Game {
+    tracker: bxr.input.Tracker
+    store: Store
+    room: Room
+    loco: bxr.interact.Locomotion
+    controls: [f32; 24] = [0.0; 24]
+    signal: [f32; 24] = [0.0; 24]
+    since: f32 = 1.0
+    last: i32 = -1
+}
+
+fn setup(mut w: bxr.World) -> Game {
+    let kit = Kit.new(mut w)
+    let look = bxr.interact.Look.new(mut w)
+    let loco = bxr.interact.Locomotion.new(mut w,look)
+    let room = Room { kit }
+    room.architecture(mut w,mut loco)
+    room.islands(mut w,mut loco)
+    room.concessions(mut w,mut loco)
+    room.desk(mut w,mut loco)
+    Game { tracker: bxr.input.Tracker.new(), store: Store.blank(), room, loco }
+}
+
+fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
+    g.tracker.update(f)
+    if g.store.stock.is_empty() { return }
+    if g.controls[10] == 0.0 { g.store.tick(f.dt) }
+    if g.last != g.store.note { g.since = 0.0; g.last = g.store.note }
+    g.since += f.dt
+    g.loco.settings = bxr.interact.Settings.from_numbers(if f.mode == bxr.abi.MODE_FLAT || g.controls[5]>0.5 { 0.0 } else { 2.0 },g.controls[6],1.5,1.0,0.0)
+    if g.controls[3] > 0.0 {
+        let goal = station(g.controls[3].to_i32()-1)
+        w.rig.stand(f.head,goal.pos,bxr.input.heading(goal))
+        g.controls[3] = 0.0
+    }
+    if g.controls[4].abs() > 0.0 {
+        w.rig.turn_about(f.head.pos,g.controls[4]*0.52359878)
+        g.controls[4] = 0.0
+    }
+    if g.controls[10] == 0.0 && g.controls[2] < 2.5 { let _ = g.loco.step(mut w,g.tracker,f) }
+    g.room.animate(mut w,g.store,f,g.controls,g.since)
+}
+
+@export("store_controls")
+pub fn store_controls(h: u64, data: [f32]) {
+    if data.len() != 24 { return }
+    let (lease,s) = open(h)
+    for i in 0..24u64 { s.game.controls[i] = data[i] }
+    close(move lease,move s)
+}
+
+@export("store_signal")
+pub fn store_signal(h: u64, mut data: [f32]) {
+    if data.len() != 24 { return }
+    let (lease,s) = open(h)
+    for i in 0..24u64 { data[i] = s.game.signal[i] }
+    close(move lease,move s)
+}

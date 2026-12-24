@@ -1,0 +1,190 @@
+/// Events are chosen from a campaign mask. The paranormal branch is unreachable in other campaigns.
+namespace rewind
+
+fn Store.rare_find(mut s: Store) -> i32 {
+    let start = s.a.roll(s.stock.len().to_i32()).to_u64()
+    for offset in 0..s.stock.len() {
+        let i = (offset + start) % s.stock.len()
+        let m = s.titles[i]
+        if m.year <= s.a.year && m.rare != 0 && s.stock[i].status == S_ABSENT {
+            s.acquire(i, m.kind)
+            s.stock[i].status = S_BIN
+            if m.kind == F_VHS { s.stock[i].position = 127 }
+            return i.to_i32()
+        }
+    }
+    -1
+}
+
+fn Store.incident(mut s: Store, what: i32) {
+    s.a.incident = what
+    s.a.resolved = 0
+    if what == EV_BLACKOUT { s.a.power = 0 }
+    if what == EV_FIND {
+        s.a.special = s.rare_find()
+        s.a.trophy = s.rares()
+    }
+    if what == EV_TORN {
+        let n = 0i32
+        for i in 0..s.stock.len() {
+            if s.stock[i].status == S_SHELF && n < 3 {
+                s.stock[i].status = S_MISPLACED
+                s.stock[i].shelf = -1
+                n += 1
+            }
+        }
+    }
+    if what == EV_JAM {
+        let id = -1i32
+        for i in 0..s.stock.len() {
+            let t = s.stock[i]
+            if t.status == S_SHELF && t.rarity != 0 && t.format == F_VHS { id = i.to_i32(); break }
+        }
+        if id >= 0 {
+            s.stock[id.to_u64()].status = S_BIN
+            s.stock[id.to_u64()].position = 220
+            s.a.special = id
+        } else { s.a.incident = EV_QUIET }
+    }
+    if what == EV_SWITCH || what == EV_COINS {
+        if s.count(S_RENTED) == 0 && s.count(S_BIN) == 0 {
+            for i in 0..s.stock.len() {
+                if s.stock[i].status == S_SHELF {
+                    s.stock[i].status = S_RENTED
+                    s.stock[i].borrower = 9
+                    s.stock[i].due = s.a.day - 1
+                    break
+                }
+            }
+        }
+    }
+}
+
+fn Store.draw_event(mut s: Store) {
+    if s.a.mode == M_NIGHTMARE { s.incident(EV_FOOTAGE); return }
+    if s.a.free() || s.a.mode == M_RUSH || s.a.mode == M_CHALLENGE { return }
+    if s.a.day == 1 && s.a.mode == M_CAREER { return }
+    let event = s.a.roll(10) + 1
+    if s.a.year == 1999 && s.a.mode == M_CAREER { event = EV_PANIC }
+    if s.a.mode == M_MIDNIGHT && s.a.day == 1 { event = EV_BLACKOUT }
+    if s.a.mode == M_COLLECTOR && s.a.day % 3 == 1 { event = EV_FIND }
+    if event == EV_PANIC && s.a.year != 1999 && s.a.year != 2000 { event = EV_PREMIERE }
+    if (s.a.eventmask & (1i32 << event)) != 0 { s.incident(event) }
+}
+
+fn Store.resolve(mut s: Store, choice: i32) -> i32 {
+    if s.a.resolved != 0 || s.a.incident == EV_QUIET { return N_ALREADY }
+    let ev = s.a.incident
+    if ev == EV_PREMIERE {
+        if choice == 1 {
+            if s.a.promo < 0 { return N_NO_ITEM }
+            if !s.a.spend(1500) { return N_NO_CASH }
+            s.a.respect(5)
+        } else {
+            s.a.resolved = 2
+            return N_RESOLVED
+        }
+    } else if ev == EV_SWITCH {
+        if s.a.wrong_case == 0 { return N_NEED_SERVICE }
+        if choice != s.a.return_id { return N_BAD_CODE }
+        s.a.wrong_case = 0
+    } else if ev == EV_TORN {
+        if s.count(S_MISPLACED) > 0 { return N_NEED_SERVICE }
+    } else if ev == EV_JAM {
+        if !s.a.has(U_DECK) { return N_NEED_UPGRADE }
+    } else if ev == EV_CRASH {
+        if choice != 1 { return N_BAD_CODE }
+        s.a.online = 1
+    } else if ev == EV_COINS {
+        if s.a.due > 0 && choice != s.a.due { return N_BAD_CODE }
+    } else if ev == EV_BOYCOTT {
+        if choice == 1 { s.a.respect(-2); s.a.earn(850) } else { s.a.respect(3); s.a.promo = -1 }
+    } else if ev == EV_BLACKOUT {
+        if choice != 1 { return N_BAD_CODE }
+        s.a.power = 1
+    } else if ev == EV_PANIC {
+        if s.a.promo < 0 { return N_NO_ITEM }
+        s.a.earn(if s.titles[s.a.promo.to_u64()].genre == 4 { 1600 } else { 300 })
+    } else if ev == EV_FOOTAGE { return N_CANT_NOW }
+    s.a.resolved = 1
+    s.a.score += 35
+    N_RESOLVED
+}
+
+fn Store.devices(mut s: Store, op: i32, x: i32) -> i32 {
+    if op == A_POWER { return s.resolve(1) }
+    if op == A_PHONE { s.a.machine = 1; return N_CALLED }
+    if op == A_CAMERA { s.a.machine = 2; return N_CAMERA }
+    if op == A_POP {
+        if s.a.popcorn >= 45 { return N_FULL }
+        if s.a.power == 0 { return N_NO_POWER }
+        if !s.a.spend(125) { return N_NO_CASH }
+        s.a.popcorn += 5
+        s.a.machine = 3
+        return N_POPPED
+    }
+    if op == A_GUM {
+        if !s.a.spend(25) { return N_NO_CASH }
+        s.a.machine = 4
+        s.a.butter = s.a.roll(5)
+        return N_GUMBALL
+    }
+    if op == A_CONNECT {
+        if s.a.power == 0 { return N_NO_POWER }
+        s.a.online = 1
+        if s.a.incident == EV_CRASH { return s.resolve(1) }
+        return N_ONLINE
+    }
+    if op == A_ARCADE_RESULT || op == A_SCORE_GAME {
+        if x < 0 || x > 999999 { return N_UNKNOWN }
+        if x > s.a.highscore {
+            s.a.highscore = x
+            if s.a.mode == M_ARCADE { s.a.score = x }
+            return N_HIGH_SCORE
+        }
+        return N_GAME
+    }
+    N_UNKNOWN
+}
+
+fn Store.nightmare(mut s: Store, op: i32, x: i32) -> i32 {
+    if s.a.mode != M_NIGHTMARE { return N_CANT_NOW }
+    if op == A_FIND {
+        if s.a.special >= 0 || s.a.spooky >= 3 || s.a.selected != -1 { return N_BAD_STEP }
+        if x != s.a.spooky { return N_WRONG_WORLD }
+        let id = [2i32, 0, 5][s.a.spooky.to_u64()]
+        if !s.valid(id) { return N_NO_ITEM }
+        s.acquire(id.to_u64(), F_VHS)
+        s.a.special = id
+        s.a.target = id
+        s.a.watched = 0
+        let _ = s.pick(id)
+        return N_FOUND
+    }
+    if op == A_WORLD {
+        if s.a.realm != 0 {
+            if x != s.a.clue { return N_WRONG_WORLD }
+            s.a.realm = 0
+            s.a.spooky += 1
+            s.a.watched = 0
+            s.a.special = -1
+            s.a.target = -1
+            s.a.clear_hands()
+            s.a.score += 500
+            return N_CORRECT
+        }
+        if s.a.watched != 2 || s.a.selected != s.a.special { return N_NEED_REWIND }
+        s.a.realm = s.a.spooky + 1
+        s.a.clue = [2i32, 0, 1][s.a.spooky.to_u64()]
+        s.a.motor = 0
+        s.a.playing = 0
+        return N_WORLD
+    }
+    if op == A_RECORD && s.a.spooky == 3 {
+        s.a.ending_choice = limit(x, 1, 2)
+        s.a.phase = P_FINISHED
+        s.a.ending = END_SOLVED
+        return N_WON
+    }
+    N_BAD_STEP
+}

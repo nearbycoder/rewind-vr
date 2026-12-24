@@ -1,0 +1,55 @@
+/// The authoritative state. The host handles presentation and durable storage.
+namespace rewind
+
+struct Store {
+    a: Ledger
+    stock: Vec<Tape>
+    titles: Vec<Title>
+    members: Vec<Member>
+    revision: u32 = 0
+    note: i32 = 0
+    elapsed: f32 = 0.0
+}
+
+fn Store.blank() -> Store {
+    Store { a: Ledger {}, stock: [], titles: [], members: [] }
+}
+
+fn low(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+fn high(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
+fn limit(value: i32, lo: i32, hi: i32) -> i32 { low(hi, high(value, lo)) }
+
+fn Ledger.roll(mut a: Ledger, n: i32) -> i32 {
+    a.seed = ((high(a.seed, 1).to_i64() * 48271) % 2147483647).to_i32()
+    a.seed % high(n, 1)
+}
+
+fn Ledger.has(a: Ledger, bit: i32) -> bool { (a.upgrades & (1i32 << bit)) != 0 }
+
+fn Ledger.free(a: Ledger) -> bool {
+    a.mode == M_SANDBOX || a.mode == M_ASMR || a.mode == M_ARCADE || a.mode == M_NIGHTMARE
+}
+
+fn Store.valid(s: Store, id: i32) -> bool { id >= 0 && id.to_u64() < s.titles.len() }
+
+fn Store.shelved(s: Store, id: i32) -> bool {
+    s.valid(id) && s.stock[id.to_u64()].status == S_SHELF
+}
+
+fn Ledger.spend(mut a: Ledger, amount: i32) -> bool {
+    if a.free() { return true }
+    if amount < 0 || amount > a.cash { return false }
+    a.cash -= amount
+    a.expenses += amount
+    true
+}
+
+fn Ledger.earn(mut a: Ledger, amount: i32) {
+    if !a.free() { a.cash = low(99000000, a.cash + amount) }
+    a.earnings = low(99000000, a.earnings + amount)
+    a.lifetime = low(99000000, a.lifetime + amount)
+}
+
+fn Ledger.respect(mut a: Ledger, amount: i32) {
+    a.rep = limit(a.rep + amount, 0, 100)
+}

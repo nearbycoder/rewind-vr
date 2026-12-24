@@ -1,0 +1,48 @@
+/// Single entry point for physical instruments, XR panels, and accessibility shortcuts.
+namespace rewind
+
+fn Store.act(mut s: Store, op: i32, x: i32, y: i32) -> i32 {
+    if s.stock.is_empty() || s.a.phase == P_FINISHED { return N_CANT_NOW }
+    if op == A_BEGIN || op == A_NEXT || op == A_END { return s.advance(op) }
+    if s.a.phase == P_CLOSED { return N_CANT_NOW }
+    if (op >= A_PICK && op <= A_SHELVE) || op == A_PUT_DOWN || op == A_SCRUB {
+        return s.handle(op, x, y)
+    }
+    if (op >= A_ASK && op <= A_DENY) || op == A_CHOOSE || op == A_DECLINE {
+        return s.checkout(op, x)
+    }
+    if op == A_RESOLVE { return s.resolve(x) }
+    if op == A_FIND || op == A_WORLD || op == A_RECORD || op == A_WATCH { return s.nightmare(op, x) }
+    if (op >= A_POP && op <= A_CAMERA) || op == A_SCORE_GAME || op == A_ARCADE_RESULT {
+        return s.devices(op, x)
+    }
+    s.business(op, x, y)
+}
+
+fn Store.command(mut s: Store, op: i32, x: i32, y: i32) -> i32 {
+    let result = s.act(op, x, y)
+    s.revision += 1
+    s.note = result
+    result
+}
+
+/// Simulate at 10 Hz regardless of display refresh. The app stops this clock while paused.
+fn Store.tick(mut s: Store, seconds: f32) {
+    if s.stock.is_empty() || s.a.phase >= P_CLOSED || seconds <= 0.0 { return }
+    s.elapsed += std.f32.min(seconds, 0.5) * 10.0
+    let n = s.elapsed.to_i32()
+    if n == 0 { return }
+    s.elapsed -= n.to_f32()
+    let old = s.a.shift_time
+    s.a.shift_time = low(9999999, s.a.shift_time + n)
+    if s.a.phase != P_RECEIPT { s.a.guest_time = low(9999999, s.a.guest_time + n) }
+    if s.a.motor != 0 || s.a.playing != 0 {
+        s.deck_step(n)
+        s.revision += 1
+    }
+    if old / 10 != s.a.shift_time / 10 { s.revision += 1 }
+    if s.a.mode == M_RUSH && s.a.shift_time >= 1800 {
+        let _ = s.close_shift()
+        s.revision += 1
+    }
+}

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.blood/
+.blood-*/
+.blood-cache/
+.generated/
+.cache/
+*.log
+.DS_Store
+.vercel/
+.env*
+test-results/
+playwright-report/

@@ -1,0 +1,221 @@
+/// Deals, stock movement and upgrades. Transactions are atomic, including declined offers.
+namespace rewind
+
+fn Store.acquire(mut s: Store, i: u64, format: i32) {
+    let m = s.titles[i]
+    let old = s.stock[i]
+    s.stock[i] = Tape {
+        status: S_SHELF, format, shelf: m.rank, borrower: -1
+        rarity: m.rare, acquired: s.a.day, rents: old.rents
+    }
+}
+
+fn Store.count(s: Store, status: i32) -> i32 {
+    let total = 0i32
+    for i in 0..s.stock.len() {
+        if s.stock[i].status == status { total += 1 }
+    }
+    total
+}
+
+fn Store.rares(s: Store) -> i32 {
+    let total = 0i32
+    for i in 0..s.stock.len() {
+        let t = s.stock[i]
+        if t.status > S_ABSENT && t.status < S_MISSING { total += t.rarity }
+    }
+    total
+}
+
+fn Store.order_ok(s: Store, id: i32, format: i32) -> i32 {
+    if !s.valid(id) || format < F_VHS || format > F_DVD { return N_BAD_FORMAT }
+    let i = id.to_u64()
+    let t = s.stock[i]
+    let m = s.titles[i]
+    if m.year > s.a.year && s.a.mode != M_SANDBOX { return N_NEED_YEAR }
+    if (m.kind != 0) != (format == F_GAME) { return N_BAD_FORMAT }
+    if format == F_DVD && !s.a.has(U_DVD) { return N_NEED_UPGRADE }
+    if t.status == S_SHELF && t.format == F_VHS && format == F_DVD {
+        if s.a.selected == id { return N_BAD_STEP }
+        return N_OK
+    }
+    if t.status != S_ABSENT && t.status != S_STOLEN { return N_DUPLICATE }
+    if !s.a.has(U_EXPAND) && s.count(S_ABSENT) <= s.stock.len().to_i32() - 48 { return N_FULL }
+    N_OK
+}
+
+fn Store.quote(mut s: Store, id: i32, format: i32) -> i32 {
+    let check = s.order_ok(id, format)
+    if check != N_OK { return check }
+    if s.a.qid == id && s.a.qformat == format { return N_QUOTED }
+    let i = id.to_u64()
+    let m = s.titles[i]
+    let base = 275 + m.popularity * 6 + m.rare * 1450
+    if format == F_DVD { base += if s.a.year < 2001 { 850 } else { 350 } }
+    if format == F_GAME { base += 475 }
+    if m.year == s.a.year { base += 545 }
+    if s.stock[i].status == S_SHELF { base -= 200 }
+    s.a.qid = id
+    s.a.qformat = format
+    // The same distributor remembers the offer for the whole night.
+    s.a.deal = (id * 19 + s.a.day * 7 + s.a.seed % 5) % 3
+    s.a.qprice = base
+    s.a.haggled = 0
+    N_QUOTED
+}
+
+fn Store.business(mut s: Store, op: i32, x: i32, y: i32) -> i32 {
+    if op == A_QUOTE { return s.quote(x, y) }
+    if op == A_HAGGLE {
+        if s.a.qid < 0 || s.a.haggled != 0 || x < 0 || x > 2 { return N_CANT_NOW }
+        s.a.haggled = 1
+        if s.a.deal != x {
+            s.a.qprice = s.a.qprice * 110 / 100
+            return N_HAGGLE_LOST
+        }
+        s.a.qprice = s.a.qprice * 73 / 100
+        return N_DEAL
+    }
+    if op == A_BUY {
+        if s.a.qid != x || s.a.qformat != y || s.a.qprice <= 0 { return N_BAD_CODE }
+        let check = s.order_ok(x, y)
+        if check != N_OK { return check }
+        if !s.a.spend(s.a.qprice) { return N_NO_CASH }
+        s.acquire(x.to_u64(), y)
+        s.a.orders += 1
+        s.a.qid = -1
+        if s.a.target == -1 && s.a.phase == P_REQUEST { s.find_request() }
+        s.a.trophy = s.rares()
+        return N_BOUGHT
+    }
+    if op == A_PRICE {
+        if x < 75 || x > 995 || s.a.scanned != 0 { return N_BAD_STEP }
+        s.a.price = x
+        return N_PRICED
+    }
+    if op == A_LATE {
+        if x < 0 || x > 500 { return N_BAD_STEP }
+        s.a.late = x
+        return N_CHANGED
+    }
+    if op == A_INVEST {
+        if x < 0 || x.to_u64() >= COSTS.len() { return N_UNKNOWN }
+        if s.a.has(x) { return N_ALREADY }
+        if s.a.year < YEARS[x.to_u64()] { return N_NEED_YEAR }
+        if x == U_BRANCH && !s.a.has(U_EXPAND) { return N_NEED_UPGRADE }
+        if !s.a.spend(COSTS[x.to_u64()]) { return N_NO_CASH }
+        s.a.upgrades = s.a.upgrades | (1i32 << x)
+        if x == U_NEON || x == U_EXPAND || x == U_BOUTIQUE { s.a.respect(3) }
+        if x == U_BOUTIQUE { s.a.shirt += 4; s.a.figure += 3 }
+        return N_UPGRADED
+    }
+    if op == A_DISPLAY {
+        if !s.shelved(x) { return N_NO_ITEM }
+        if y == 0 { s.a.promo = x } else { s.a.staffpick = x }
+        return N_FEATURED
+    }
+    if op == A_RESUPPLY {
+        if x < 0 || x > 4 || y < 1 || y > 10 { return N_UNKNOWN }
+        if x >= 3 && !s.a.has(U_BOUTIQUE) { return N_NEED_UPGRADE }
+        if s.a.qty(x) + y > 50 { return N_FULL }
+        if !s.a.spend(WHOLESALE[x.to_u64()] * y) { return N_NO_CASH }
+        s.a.add_qty(x, y)
+        return N_STOCKED
+    }
+    if op == A_HOST {
+        if s.a.event != 0 || x < 1 || x > 3 { return N_ALREADY }
+        if x == 2 && !s.a.has(U_GAMES) { return N_NEED_UPGRADE }
+        if x == 3 && !s.a.has(U_BOUTIQUE) { return N_NEED_UPGRADE }
+        if x == 1 && s.a.promo == -1 { return N_NO_ITEM }
+        if !s.a.spend(900 + x * 150) { return N_NO_CASH }
+        s.a.event = x
+        s.a.respect(4)
+        return N_EVENT
+    }
+    if op == A_TRACK {
+        if !s.valid(x) { return N_NO_ITEM }
+        let i = x.to_u64()
+        let t = s.stock[i]
+        if t.status != S_MISSING && t.status != S_STOLEN && t.status != S_RENTED { return N_NOT_DUE }
+        if t.status == S_RENTED && t.due > s.a.day { return N_NOT_DUE }
+        if t.status == S_STOLEN && !s.a.has(U_INSURANCE) { return N_NEED_UPGRADE }
+        if t.status == S_STOLEN && !s.a.spend(225) { return N_NO_CASH }
+        s.stock[i].status = S_BIN
+        s.stock[i].borrower = -1
+        s.stock[i].position = if t.format == F_VHS { 222 } else { 0 }
+        s.stock[i].fee = if t.status == S_RENTED { s.a.late } else { 0 }
+        s.a.tracker += 1
+        return N_TRACKED
+    }
+    if op == A_DECORATE {
+        if x < 0 || x > 4 { return N_UNKNOWN }
+        if x > 1 && !s.a.has(U_NEON) { return N_NEED_UPGRADE }
+        s.a.theme = x
+        return N_DECORATED
+    }
+    if op == A_STORE_VISIT {
+        if !s.a.has(U_BRANCH) { return N_NEED_UPGRADE }
+        s.a.location = 1 - s.a.location
+        return N_SET
+    }
+    N_UNKNOWN
+}
+
+/// Off-camera trade between highlighted Friday nights. Price, new releases, changing formats
+/// and rival services affect demand. Every income source is on the closing report.
+fn Store.settle(mut s: Store) {
+    let a = s.a
+    let pull = 0i32
+    let stock = 0i32
+    for i in 0..s.stock.len() {
+        let t = s.stock[i]
+        if t.status == S_ABSENT || t.status >= S_MISPLACED { continue }
+        let m = s.titles[i]
+        stock += 1
+        let weight = if m.year + 2 >= a.year { 18i32 } else { 9i32 }
+        if t.format == F_GAME { weight += if a.has(U_GAMES) { 19 } else { 5 } }
+        if t.format == F_VHS && a.year >= 2000 { weight = high(2, weight - (a.year - 1999) * 2) }
+        if t.format == F_DVD && a.year >= 1999 { weight += 25 }
+        if a.has(U_BOUTIQUE) && (m.rare == 1 || m.year < 1990) { weight += 30 }
+        if a.promo == i.to_i32() || a.staffpick == i.to_i32() { weight += m.popularity / 2 }
+        pull += weight
+    }
+    let traffic = 5 + a.rep / 10 + low(pull / 55, 38)
+    if a.has(U_NEON) { traffic += 3 }
+    if a.has(U_KIOSK) { traffic += 4 }
+    if a.has(U_LOYALTY) { traffic += low(a.loyalty, 6) }
+    if a.has(U_STAFF) { traffic += 6 }
+    if a.has(U_BRANCH) { traffic += 12 }
+    if a.has(U_MAIL) { traffic += if a.year >= 2003 { 9 } else { 4 } }
+    if a.has(U_BOUTIQUE) { traffic += if a.year >= 2007 { 12 } else { 5 } }
+    if a.price > 350 { traffic -= (a.price - 350) / 35 }
+    if a.late > 225 { traffic -= 2 }
+    if a.year >= 2002 { traffic -= (a.year - 2001) / 2 }
+    if a.year >= 2007 { traffic -= (a.year - 2006) * 2 }
+    if a.year >= 2010 { traffic -= 5 }
+    if a.power == 0 { traffic = 0 }
+    let visits = limit(traffic, 0, stock * 3)
+    let overhead = 3050 + high(0, a.year - 1998) * 85 + a.rent_mod
+    if a.has(U_STAFF) { overhead += 975 }
+    if a.has(U_EXPAND) { overhead += 550 }
+    if a.has(U_BRANCH) { overhead += 1350 }
+    if a.has(U_MAIL) { overhead += 350 }
+    let receipts = visits * low(a.price, 425) * 65 / 100
+    let tickets = if a.event == 0 { 0i32 } else { 12 + a.rep / 5 + low(12, a.tonight * 2) }
+    if a.event == 2 && a.highscore > 0 { tickets += 12 }
+    if a.incident == EV_PREMIERE && a.resolved != 0 { tickets += 210 }
+    receipts += tickets * (if a.incident == EV_PREMIERE { 28 } else { 85 })
+    if a.incident == EV_BOYCOTT && a.resolved == 0 { receipts = receipts / 2 }
+    s.a.earn(receipts)
+    s.a.tickets = tickets
+    s.a.visitors = visits
+    s.a.appeal = pull
+    s.a.bonus = receipts
+    if !s.a.free() {
+        s.a.cash -= overhead
+        s.a.expenses += overhead
+    }
+    s.a.prev_income = s.a.earnings
+    s.a.prev_cost = s.a.expenses
+    s.a.report_count += 1
+}
