@@ -119,6 +119,27 @@ test('coast follows both deck speeds and the brake waits for zero, even on the V
   assert.notDeepEqual(heard.at(-1)[2],heard.find(([id])=>id==='coast')[2])
 })
 
+test('only damaged effects prime their originals, once, without playing them',async t=>{
+  const m=new Mixer(),requests=[]
+  m.enabled=m.room=true
+  m.ctx={decodeAudioData:async id=>{
+    if(['reader','unlatch','brake'].includes(id))throw Error('damaged')
+    return {id}
+  }}
+  t.mock.method(globalThis,'fetch',async url=>{
+    const id=url.split('/').pop().split('.')[0]
+    requests.push(id)
+    return {ok:true,arrayBuffer:async()=>id}
+  })
+  await Promise.all(['reader','unlatch','latch','brake'].map(id=>m.get(id)))
+  for(const id of ['scan','open','clunk'])assert.equal((await m.loaded.get(id)).id,id)
+  assert.ok(!m.loaded.has('close'),'a working latch needs no spare')
+  assert.equal(m.shots.size,0)
+  assert.equal(m.get('reader'),null)
+  assert.equal((await m.get('scan')).id,'scan')
+  assert.deepEqual(requests.sort(),['brake','clunk','latch','open','reader','scan','unlatch'])
+})
+
 test('a slow decode belongs to its original visit and a failed loop backs off',async t=>{
   const m=new Mixer(),requests=[]
   m.room=m.enabled=true

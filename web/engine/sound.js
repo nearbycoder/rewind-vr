@@ -319,6 +319,9 @@ export class Mixer {
       }).catch(()=>{
         this.loaded.delete(id)
         this.missing.set(id,performance.now()+30000)
+        // If a primed effect fails, decode its original while the clerk is still reading
+        // the case. Waiting for the scan itself can leave the beep too late to play.
+        if(fallback[id]&&this.audible&&this.effects)this.get(fallback[id])
         return null
       })
       this.loaded.set(id,task)
@@ -335,7 +338,10 @@ export class Mixer {
     const from=at??spots[id]??this.hand
     let data=this.get(id)
     if(data instanceof Promise)data=await data
-    if(!data&&fallback[id]&&epoch===this.epoch)data=await this.get(fallback[id])
+    if(!data&&fallback[id]&&epoch===this.epoch){
+      data=this.get(fallback[id])
+      if(data instanceof Promise)data=await data
+    }
     if(holder?.done||(!holder&&epoch!==this.epoch)||!this.audible)return
     if(!data){if(holder)this.loops.delete(id);return}
     if(!holder&&c.currentTime-start>.3)return
