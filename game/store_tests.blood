@@ -91,6 +91,33 @@ test "the rewind motor cannot conceal damage or keep turning after eject" {
     assert s.stock[0].position == stopped
 }
 
+test "a rush timeout stops the console and the rewinder without scoring another play" {
+    for device in [H_CONSOLE,H_REWINDER] {
+        let s = shop_for_test(M_RUSH)
+        s.a.shift_time = 1799
+        s.a.selected = 4
+        s.a.hand = device
+        if device == H_CONSOLE {
+            s.stock[4].format = F_GAME
+            assert s.command(A_PLAY,0,0) == N_PLAYING
+        } else {
+            s.stock[4].position = 180
+            assert s.command(A_REWIND,0,0) == N_WINDING
+        }
+        s.tick(0.2)
+        assert s.a.phase == P_FINISHED && s.a.playing == 0 && s.a.motor == 0
+        assert s.command(A_ARCADE_RESULT,999,0) == N_CANT_NOW
+        assert s.a.highscore == 0
+        // Load a report made by an earlier release, before the buzzer stopped the equipment.
+        s.a.score = 120
+        if device == H_CONSOLE { s.a.playing = 1 } else { s.a.motor = 1 }
+        let data = Vec<i32>.filled(s.words(),0)
+        assert s.write(mut data) && s.read(data)
+        assert s.a.motor == 0 && s.a.playing == 0
+        assert s.a.score == 120 && s.a.selected == 4 && s.a.hand == device
+    }
+}
+
 test "snapshots reject broken data without mutating live stock" {
     let s = shop_for_test(M_LAST)
     let words = Vec<i32>.filled(s.words(), 0)

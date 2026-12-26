@@ -242,6 +242,10 @@ export function notepad(g){
   }else if(!a.power){
     head='Power’s out!';sub='Everything on the counter is dead'
     rows.push(row('Walk to the front windows'),row('Fuse box, wall on the left'),row('Throw the breaker'))
+  }else if(a.hand===H.CONSOLE){
+    head='Game console';sub=m.title
+    rows.push(row('Red button starts a new game'),row(g.bare?'Pinch and pull left to steer':'Steer with the left stick'),
+      row(g.bare?'Pinch the right hand for action':'Pull the trigger for action'),row('Purple button ejects the game'))
   }else if(a.mode===M.NIGHTMARE){
     const tape=cursed[a.spooky]
     head=tape?.title??'The master tape'
@@ -359,6 +363,7 @@ export function label(g){
   if(kind===Z.CLUE&&a.realm)return {text:cursed[a.spooky].choices[arg]}
   if(kind===Z.BOX)return {text:a.hand===H.OPEN?'Close the lid':'Case'}
   if(kind===Z.TAPE&&t)return {text:'Take the '+mediaName(t)}
+  if(arg===Z.CONSOLE&&(kind===Z.PLAY||kind===Z.EJECT))return {text:kind===Z.PLAY?'Start game':'Eject cartridge'}
   if(kind===Z.HAND)return {text:holding[arg]??''}
   if(kind===Z.KEEPSAKE)return keepsake(s,arg)
   if(kind===Z.ARCADE)return {text:'Grab to play'}

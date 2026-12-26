@@ -52,7 +52,7 @@ export class Mixer {
     this.headset=false
   }
   unlock() {
-    if (!window.AudioContext || this.silent) return
+    if (!window.AudioContext || this.silent || document.hidden) return
     try {
       if (!this.ctx) {
         this.ctx=new AudioContext({latencyHint:'interactive'})
@@ -285,9 +285,14 @@ export class Mixer {
     }
   }
   inside(on) {
+    if(this.room===on)return
     this.room=on
     this.loop('rain',on)
-    if(!on)this.loop('rewind',false)
+    if(!on){
+      this.hush()
+      this.loop('rewind',false)
+      this.ctx?.suspend().catch(()=>{})
+    }else this.ctx?.resume().catch(()=>{})
   }
   // `left` is how much of the tape is still to come back, from 1 to 0.
   frame(dt,a,left=0) {

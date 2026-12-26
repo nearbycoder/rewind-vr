@@ -103,7 +103,7 @@ struct Clerk {
     joy: i32 = -1
     stick: math.Vec2 = math.Vec2.ZERO
     fire: bool = false
-    /// A bare hand is steering the game on the counter TV, or nobody has hold of a cabinet.
+    /// Physical cabinet controls and tracked hands supply their own direction and action signals.
     console: bool = false
     drag: math.Vec3 = math.Vec3.ZERO
     /// The tape has been well away from every deck since it was picked up, so the next slot it meets may have it.
@@ -498,6 +498,8 @@ fn Clerk.feel(c: Clerk, w: bxr.World, s: Store, r: Room, act: bxr.interact.Actor
             continue
         }
         if pokes(z.kind) {
+            // The repair kit is just behind the console. An empty slot has nothing to play or eject.
+            if z.value == Z_CONSOLE && (z.kind == Z_PLAY || z.kind == Z_EJECT) && a.hand != H_CONSOLE { continue }
             b.test(act,range,p,z.size,z.kind,z.value,0.0)
             b.poke(act,p,z.size,z.kind,z.value)
         } else if z.kind == Z_CANDY || z.kind == Z_SODA || z.kind == Z_POPCORN || z.kind == Z_MERCH || z.kind == Z_KIT || z.kind == Z_PHONE || z.kind == Z_CD || z.kind == Z_ARCADE || z.kind == Z_KEEPSAKE {
@@ -929,6 +931,7 @@ fn Clerk.step(mut c: Clerk, mut w: bxr.World, s: Store, mut r: Room, t: bxr.inpu
     c.stick = math.Vec2.ZERO
     c.fire = false
     c.console = playing && (ctl[19] >= 0.0 || acts[0].kind == bxr.abi.HAND_TRACKED_HAND)
+    if !playing || ctl[19] < 0.0 { c.joy = -1 }
     let range = if assist { ctl[1] } else { 0.0f32 }
     for i in 0..2u64 {
         let act = acts[i]
@@ -938,6 +941,7 @@ fn Clerk.step(mut c: Clerk, mut w: bxr.World, s: Store, mut r: Room, t: bxr.inpu
         if t.hands[i].menu.down && !frozen { c.tell(D_MENU,0,0,i) }
         if !t.hands[i].live {
             // A hand that went out of sight for good lets go gently.
+            if c.joy == i.to_i32() { c.joy = -1 }
             if c.grip[i] >= 0 { let k = c.grip[i].to_u64(); c.things[k].hand = -1; c.things[k].vel = math.Vec3.ZERO; c.grip[i] = -1 }
             c.tip[i] = -1
             continue
@@ -960,16 +964,41 @@ fn Clerk.step(mut c: Clerk, mut w: bxr.World, s: Store, mut r: Room, t: bxr.inpu
             }
             c.lead = i
             // The trigger flips the lid of a case held by the grip, for anyone playing one handed.
-            if !c.by_trigger[i] && act.kind == bxr.abi.HAND_CONTROLLER && act.select.down && k < CASES { c.tell(D_LID,c.things[k].id,0,i) }
+            if !playing && !c.by_trigger[i] && act.kind == bxr.abi.HAND_CONTROLLER && act.select.down && k < CASES { c.tell(D_LID,c.things[k].id,0,i) }
             let holding = if c.by_trigger[i] { act.select.held } else { act.grab.held }
-            if !holding { c.let_go(i,act,s,r,assist) } else if !frozen { c.work(i,k,act,s,r,f) }
+            if !holding { c.let_go(i,act,s,r,assist) } else if !frozen && !playing { c.work(i,k,act,s,r,f) }
             continue
         }
         c.settle(i,surface(r,act.grip.pos)-act.grip.pos.y+0.034,act.linear_vel.y,dt)
         if c.lid == i.to_i32() { c.lift(i,act); continue }
         if frozen || busy[i] || !act.active { c.tip[i] = -1; continue }
-        if playing && ctl[19] < 0.0 && act.kind == bxr.abi.HAND_TRACKED_HAND { c.gamepad(i,act); continue }
-        if playing && c.joystick(i,act) { continue }
+        // Game inputs must not touch a card, ring the bell or restart the cabinet under the ray.
+        if playing {
+            // Even without controllers a fingertip can eject the game at the console itself.
+            if ctl[19] < 0.0 && a.hand == H_CONSOLE && !act.select.held && !act.grab.held &&
+               from_box(console_key(Z_EJECT,r.level),console_key_size(),act.tip) <= 0.0 {
+                let code = Z_EJECT*1000+Z_CONSOLE
+                if c.tip[i] != code { c.press(Z_EJECT,Z_CONSOLE,i) }
+                c.tip[i] = code
+                continue
+            }
+            c.tip[i] = -1
+            if ctl[19] >= 0.0 {
+                c.joystick(i,act,ctl[19].to_u64())
+                if act.select.held && (c.joy != i.to_i32() || act.kind == bxr.abi.HAND_CONTROLLER && act.grab.held) { c.fire = true }
+            } else if act.kind == bxr.abi.HAND_TRACKED_HAND {
+                c.gamepad(i,act)
+            } else if act.grab.down && a.hand == H_CONSOLE {
+                // A deliberate squeeze can still pull the cartridge out of its slot.
+                let b = c.feel(w,s,r,act,i,range)
+                if b.kind == Z_TAPE {
+                    c.reach[i] = b
+                    c.by_trigger[i] = false
+                    c.use(i,act,s,r)
+                }
+            }
+            continue
+        }
         c.reach[i] = c.feel(w,s,r,act,i,range)
         let b = c.reach[i]
         let code = if b.tip == Z_NOTHING { -1i32 } else { b.tip*1000+b.tip_arg }
@@ -1116,23 +1145,19 @@ fn Clerk.gamepad(mut c: Clerk, i: u64, act: bxr.interact.Actor) {
 }
 
 /// A hand on the ball of an arcade stick, or a finger on its buttons.
-fn Clerk.joystick(mut c: Clerk, i: u64, act: bxr.interact.Actor) -> bool {
-    for j in 0..2u64 {
-        let deck = cab_deck(j)
-        let ball = deck.point(v(-0.23,0.197,0.018))
-        if c.joy == i.to_i32() || (c.joy < 0 && act.pinch.distance(ball) < 0.13) {
-            if act.pinch.distance(ball) > 0.4 { continue }
-            if !(act.grab.held || act.select.held) { c.joy = -1; return false }
-            c.joy = i.to_i32()
-            let off = deck.rot.conjugate().mul_vec3(act.pinch.sub(ball))
-            c.stick = math.Vec2.new(std.f32.clamp(off.x*17.0,-1.0,1.0),std.f32.clamp(-off.z*17.0,-1.0,1.0))
-            return true
-        }
-        let near = deck.rot.conjugate().mul_vec3(act.tip.sub(deck.pos))
-        if near.x > 0.0 && near.x < 0.36 && near.z.abs() < 0.13 && near.y < 0.088 && near.y > -0.1 { c.fire = true; return true }
+fn Clerk.joystick(mut c: Clerk, i: u64, act: bxr.interact.Actor, cabinet: u64) {
+    let deck = cab_deck(cabinet)
+    let ball = deck.point(v(-0.23,0.197,0.018))
+    let distance = act.pinch.distance(ball)
+    if c.joy == i.to_i32() || (c.joy < 0 && distance < 0.13) {
+        if distance > 0.4 || !(act.grab.held || act.select.held) { c.joy = -1; return }
+        c.joy = i.to_i32()
+        let off = deck.rot.conjugate().mul_vec3(act.pinch.sub(ball))
+        c.stick = math.Vec2.new(std.f32.clamp(off.x*17.0,-1.0,1.0),std.f32.clamp(-off.z*17.0,-1.0,1.0))
+        return
     }
-    if c.joy == i.to_i32() { c.joy = -1 }
-    false
+    let near = deck.rot.conjugate().mul_vec3(act.tip.sub(deck.pos))
+    if near.x > 0.0 && near.x < 0.36 && near.z.abs() < 0.13 && near.y < 0.088 && near.y > -0.1 { c.fire = true }
 }
 
 fn halo_on(mut w: bxr.World, e: bxr.Entity, p: bxr.input.Pose, x: f32, y: f32, color: u32, strength: f32) {
@@ -1302,7 +1327,7 @@ fn Clerk.publish(mut c: Clerk, mut signal: [f32], s: Store) {
     }
     // On a cabinet the thumbsticks are for walking away. The console on the counter is played with them.
     if c.joy >= 0 || c.console { signal[9] = c.stick.x; signal[10] = c.stick.y }
-    if c.fire { signal[11] = 1.0 }
+    if c.console { signal[11] = if c.fire { 1.0 } else { 0.0 } }
     signal[18] = 0.0
     if c.reports.len() > 0 {
         let d = c.reports[0]

@@ -284,6 +284,23 @@ test('a short XR tap is not lost between simulation frames or repeated while hel
   assert.equal(g.moves, 1)
 })
 
+test('keyboard and touch presses between host frames count once each, including a held press', () => {
+  const g = createGame(3)
+  g.tap('right')
+  g.step(tick)
+  assert.equal(g.cursor, 5)
+  g.tap('action')
+  g.tap('action')
+  g.step(tick / 2, { action: true })
+  g.step(3 * tick, { action: true })
+  assert.equal(g.moves, 2)
+  g.tap('action')
+  g.release()
+  g.step(tick)
+  assert.equal(g.moves, 2, 'losing focus clears pending input')
+  assert.equal(g.keys.action, 0)
+})
+
 test('all five splice layouts can be solved by turning guides at the cursor', () => {
   for (const seed of [...seeds, ...Array.from({ length: 30 }, (_, i) => i + 101)]) {
     const g = createGame(3, seed)

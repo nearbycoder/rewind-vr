@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { game, visit, finish } from './play.mjs'
 import { campaigns, configuration } from '../content/campaigns.js'
-import { Action as A, End, Phase as P, Note as N, Hand as H, Status as S, Upgrade as U, Incident as E } from '../content/contract.js'
+import { Action as A, End, Phase as P, Note as N, Hand as H, Status as S, Upgrade as U, Incident as E, Spot as Z } from '../content/contract.js'
+import { physical } from '../web/game/physical.js'
 
 test('all rule sets initialize and round-trip via the real wasm ABI',()=>{
   const s=game()
@@ -15,6 +16,21 @@ test('all rule sets initialize and round-trip via the real wasm ABI',()=>{
     assert.equal(s.act(A.PICK,2000000000),N.NO_ITEM)
   }
 })
+test('a key on the VCR or DVD player cannot start or eject a cartridge',()=>{
+  const s=game('career',3),opened=[]
+  for(const op of [A.PICK,A.OPEN_CASE,A.REMOVE])s.act(op,6)
+  assert.equal(s.act(A.LOAD,H.CONSOLE),N.LOADED)
+  const g={s,act:(...args)=>s.act(...args),goto:id=>opened.push(id)}
+  physical(g,Z.PLAY,Z.VCR,1)
+  physical(g,Z.EJECT,Z.DVD,1)
+  assert.deepEqual(opened,['vcr','dvd'])
+  assert.deepEqual([s.a.hand,s.a.playing],[H.CONSOLE,0])
+  physical(g,Z.PLAY,Z.CONSOLE,1)
+  assert.equal(s.a.playing,1)
+  physical(g,Z.EJECT,Z.CONSOLE,1)
+  assert.deepEqual([s.a.hand,s.a.playing],[H.OUTSIDE,0])
+})
+
 test('an imported save is rejected before changing the live store',()=>{
   const s=game()
   const before=s.save()

@@ -12,15 +12,25 @@ import { Weather } from './weather.js'
 
 export class Runtime extends Shift {
   track(cue,sound=true){
-    const player=this.sampler??=new Audio()
-    player.pause()
+    if(this.sampler){
+      this.sampler.onended=null
+      this.sampler.pause()
+    }
     this.cd=cue
     if(cue){
+      const player=this.sampler??=new Audio()
       player.src='sounds/'+cue+'.mp3'
       player.volume=this.settings.volume*.61
-      player.onended=()=>{this.cd='';this.refresh()}
+      // Replacing the source rejects the previous play promise, even for the same track.
+      const done=()=>{
+        if(player.onended!==done)return
+        player.onended=null
+        this.cd=''
+        this.refresh()
+      }
+      player.onended=done
       this.mix.route(player,[3.43,1.14,2.9])
-      player.play().catch(()=>{this.cd=''})
+      player.play().catch(done)
     }else if(sound)this.mix.play('eject')
     if(sound)this.refresh()
   }
@@ -31,6 +41,7 @@ export class Runtime extends Shift {
     this.refresh()
   }
   watch(kind,id=0){
+    this.resetMedia()
     this.mix.play(kind==='camera'?'tracking':'crt',.64)
     this.media=kind
     this.electronics.show=kind
@@ -45,7 +56,10 @@ export class Runtime extends Shift {
     this.refresh()
   }
   startGame(id){
+    if(this.game)return
+    this.resetMedia()
     const console=this.s.a.hand===H.CONSOLE&&this.s.a.playing
+    if(console)this.electronics.vcrOn=true
     if(this.host.xr){
       // The game runs on the cabinet or the counter TV itself, never on a floating screen.
       this.cabinet=console?-1:id%2
@@ -56,27 +70,29 @@ export class Runtime extends Shift {
     this.game=createGame(id,this.s.a.seed)
     this.media='game'
     this.gameId=id
-    this.keys.clear()
-    this.pads.clear()
     this.projection=this.electronics.screen(8)
-    this.gate=true
     this.nextGame=0
     this.host.controls[12]=1
     this.settle=this.host.time+.5
     this.stack=[]
     this.refresh()
   }
-  closeMedia(){
-    const game=this.media==='game'
+  resetMedia(){
+    this.releaseInputs()
+    this.track('',false)
+    this.mix.hush()
     this.electronics.show=''
     this.media=''
     this.projection=null
-    this.pads.clear()
-    this.keys.clear()
+    this.cabinet=-1
+    if(this.game)this.electronics.resetGame()
+    this.game=null
+  }
+  closeMedia(){
+    const game=this.media==='game'
+    this.resetMedia()
     if(game){
-      this.game=null
-      if(this.s.a.hand===H.CONSOLE && this.s.a.playing)this.act(A.PAUSE)
-      this.cabinet=-1
+      if(this.s.a.hand===H.CONSOLE&&this.s.a.playing){this.act(A.PAUSE);this.save()}
       if(!this.host.xr && this.s.a.mode===M.ARCADE){this.goto('games');return}
     }
     this.refresh()
@@ -128,7 +144,7 @@ export class Runtime extends Shift {
         score(games[this.gameId].id,game.score)
         this.act(A.ARCADE_RESULT,game.score)
         this.closeMedia()
-        if(h.xr)this.toast((this.lastGame.won?'You did it! ':'Game over. ')+game.score+' points. Grab the stick to play again.')
+        if(h.xr)this.toast((this.lastGame.won?'You did it! ':'Game over. ')+game.score+' points. '+(this.s.a.hand===H.CONSOLE?'Press red to play again.':'Grab the stick to play again.'))
         else this.goto('gameover')
         return
       }
@@ -168,8 +184,8 @@ export class Runtime extends Shift {
     this.notes.update()
     // One thing to read at a time. News still comes first.
     const quiet=this.host.sense[40]&&!this.warning&&!(this.message&&this.messageUntil-this.host.time>2.8)
-    ctl[15]=+Boolean(this.notes.tip&&!this.clipboard&&!quiet)
-    ctl[16]=+Boolean(this.notes.said)
+    ctl[15]=+Boolean(this.notes.tip&&!this.clipboard&&!quiet&&this.media!=='game')
+    ctl[16]=+Boolean(this.notes.said&&this.media!=='game')
     ctl[18]=+(this.gone>=0)
     ctl[19]=this.cabinet
     ctl[20]=+this.fetch
@@ -186,7 +202,7 @@ export class Runtime extends Shift {
     const {s}=this,{a}=s
     if(changed){
       if(a.phase===P.FINISHED && this.panel?.id!=='report'){
-        this.media=''
+        this.resetMedia()
         this.goto('report')
         this.save()
       }
@@ -223,7 +239,7 @@ export class Runtime extends Shift {
       else this.ui.aim(this,h.signal)
     }else if(edge===4 && !this.tour)this.toggle()
     else if(!this.media&&!this.panel && edge)physical(this,z,arg,edge)
-    if(this.media)this.runMedia(dt)
+    if(this.media&&this.mix.room)this.runMedia(dt)
     const hover=this.settings.hints && !this.media && !this.panel && !h.xr?tag(this,z,arg):''
     this.ui.frame(this,hover,changed)
     this.electronics.update()

@@ -11,9 +11,7 @@ export class Cartridge {
     this.seed = seed >>> 0
     this.frame = 0
     this.fraction = 0
-    this.keys = {}
-    this.held = {}
-    this.taps = {}
+    this.release()
     this.score = 0
     this.cue = ''
     this.over = false
@@ -22,6 +20,17 @@ export class Cartridge {
 
   get time() { return this.frame / rate }
   get remaining() { return 60 - this.time }
+
+  release() {
+    this.keys = {}
+    this.held = {}
+    this.taps = {}
+  }
+
+  // Browser key and touch events can both begin and end between two host frames.
+  tap(key) {
+    if (!this.over) this.taps[key] = (this.taps[key] || 0) + 1
+  }
 
   random() {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
@@ -34,7 +43,7 @@ export class Cartridge {
     // A press may last less than one simulation tick on a 90/120 Hz headset.
     for (const key of buttons) {
       const down = !!input[key]
-      if (down && !this.held[key]) this.taps[key] = true
+      if (down && !this.held[key] && !this.taps[key]) this.tap(key)
       this.held[key] = down
     }
 
@@ -44,7 +53,7 @@ export class Cartridge {
       this.frame++
       for (const key of buttons) {
         this.keys[key] = this.taps[key] ? 1 : this.held[key] ? this.keys[key] + 1 : 0
-        this.taps[key] = false
+        if (this.taps[key]) this.taps[key]--
       }
       this.update(this.keys)
       if (!this.over && this.remaining <= 0) this.finish(false)

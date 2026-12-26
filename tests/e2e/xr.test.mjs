@@ -134,6 +134,12 @@ test('WebXR • the office PC, clipboard, bell, sign and arcade cabinet are thin
   await page.waitForFunction(()=>shift.media==='game')
   await reach(ctx,'left',[ball[0]+.07,ball[1],ball[2]],{within:.03})
   assert.ok(await page.evaluate(()=>shift.host.signal[10])>.4,'pushing the stick away steers up')
+  await reach(ctx,'right',[4.97,1.5,.54])
+  const played=await page.evaluate(()=>shift.game.frame)
+  await page.evaluate(()=>arms.input('right').updateButtonValue('trigger',1))
+  await frames(6)
+  assert.ok(await page.evaluate(n=>shift.game.frame>n&&shift.game.keys.action>0,played),'a trigger facing the cabinet plays without restarting')
+  await page.evaluate(()=>arms.input('right').updateButtonValue('trigger',0))
   await squeeze(ctx,'left',false)
   await walk(ctx,[3,1])
   await page.waitForFunction(()=>!shift.media)
@@ -163,6 +169,51 @@ test('WebXR • the office PC, clipboard, bell, sign and arcade cabinet are thin
   assert.equal(night.lights-quiet.lights,4,'four rows of lights struck, one after another')
   assert.ok(night.bells>quiet.bells,'the bells rang on the front door')
   assert.ok(night.steps>8,'and somebody walked to the counter')
+})
+
+for(const model of ['metaQuest3','android'])test('WebXR • '+model+' • an inserted cartridge takes game input and the console keys work',async t=>{
+  const ctx=await session(t,small),{page,frames,state}=ctx
+  await clockIn(ctx,model)
+  await arrival(ctx)
+  await open(ctx,(await caseOf(ctx,6)).index)
+  await takeOut(ctx)
+  await letGo(ctx,'left')
+  await carry(ctx,'right',I.TAPE,[.02,1.34,-.3],{within:.04})
+  await step(ctx,-.69)
+  await carry(ctx,'right',I.TAPE,[-1.08,1.13,-.34],{within:.045})
+  await squeeze(ctx,'right',false)
+  await wait(page,()=>shift.game?.frame>3)
+  assert.equal((await state()).hand,H.CONSOLE)
+  if(model==='android'){
+    await reach(ctx,'left',[-.86,1.35,-.2])
+    await squeeze(ctx,'left')
+    await reach(ctx,'left',[-.74,1.35,-.2])
+    await frames(6)
+    assert.ok(await page.evaluate(()=>shift.game.keys.right>0&&!shift.game.keys.action),'a steering pinch never fires')
+    await squeeze(ctx,'right')
+    await wait(page,()=>shift.game.keys.action>0)
+    await squeeze(ctx,'right',false)
+    await squeeze(ctx,'left',false)
+    await wait(page,()=>!shift.game.keys.right&&!shift.game.keys.action)
+  }else{
+    await step(ctx,.03)
+    await reach(ctx,'right',(await thing(ctx,I.CARD)).p)
+    await page.evaluate(()=>arms.input('right').updateButtonValue('trigger',1))
+    await wait(page,()=>shift.game.keys.action>0)
+    assert.equal((await thing(ctx,I.CARD)).hand,-1,'playing does not pick up the nearby card')
+    await page.evaluate(()=>arms.input('right').updateButtonValue('trigger',0))
+    await reach(ctx,'right',[0,1.4,-.3])
+    await step(ctx,-.69)
+    const menu=async()=>{for(const v of [1,0]){await page.evaluate(v=>arms.input('left').updateButtonValue('y-button',v),v);await frames(5)}}
+    await menu()
+    assert.deepEqual(await page.evaluate(()=>[shift.panel?.id,shift.game,shift.s.a.playing]),['menu',null,0])
+    await menu()
+    await push(ctx,'right',Z.PLAY,Z.CONSOLE)
+    await wait(page,()=>shift.game?.frame>3)
+  }
+  await push(ctx,'right',Z.EJECT,Z.CONSOLE)
+  await wait(page,()=>!shift.media)
+  assert.deepEqual(await page.evaluate(()=>[shift.s.a.hand,shift.s.a.playing,shift.projection]),[H.OUTSIDE,0,null])
 })
 
 test('WebXR • the shop fits tall, short and seated clerks, and arms can be lengthened',async t=>{
@@ -277,9 +328,9 @@ test('WebXR • a new clerk is shown each step until they have done it, and the 
   await noMenus(ctx)
 })
 
-test('WebXR • a jam changes the guide from REW to taking the tape out for repair',async t=>{
+for(const model of ['metaQuest3','android'])test('WebXR • '+model+' • a jam changes the guide from REW to taking the tape out for repair',async t=>{
   const ctx=await session(t,small),{page,state}=ctx
-  await clockIn(ctx)
+  await clockIn(ctx,model)
   const s=game()
   assert.ok(s.restore(shiftWith(({a})=>a.incident===E.JAM&&!a.resolved&&a.phase===P.REQUEST)))
   s.act(A.PICK,s.a.special)

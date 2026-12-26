@@ -63,6 +63,11 @@ fn Store.read(mut s: Store, data: [i32]) -> bool {
         at += TAPE_WORDS
     }
     s.a = a
+    // Earlier v4 rush reports could still have a motor or console running past the buzzer.
+    if a.phase == P_FINISHED {
+        s.a.motor = 0
+        s.a.playing = 0
+    }
     at = 2 + LEDGER_WORDS
     for i in 0..PATRONS {
         s.members[i] = Member.read(data, at)

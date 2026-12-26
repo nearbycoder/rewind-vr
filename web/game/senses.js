@@ -60,6 +60,7 @@ export class Senses {
       }
       if(Math.floor(s[39]/.72)>Math.floor(old[39]/.72))mix.tap('step',[head[0],.05,head[2]],.17)
     }
+    if(g.media||!mix.room)return
     const now=this.words(g)
     if(now?.key!==(this.said||undefined)&&(!now||s[0]&&h.time>this.quiet)){
       this.said=now?.key??''

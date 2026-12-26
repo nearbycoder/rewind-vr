@@ -143,7 +143,7 @@ export function menu(g) {
     case 'scores':
       return page('High scores','Records are saved on this device.',games.map((game,i)=>nav(g,game.title,'cartridge',score(game.id)+' PTS',i)),'REWIND ARCADE')
     case 'cartridge':
-      return page(games[arg].title,games[arg].instructions+' '+(xr?'Use the left stick and trigger, or aim at the controls.':'Use arrow keys and Space or the on-screen buttons.'),
+      return page(games[arg].title,games[arg].instructions+' '+(xr?'Grab the cabinet stick to steer. Tap a button or pull the trigger for action. Step away to quit.':'Use arrow keys and Space or the on-screen buttons.'),
         [button('Play',()=>g.startGame(arg),'Best score '+score(games[arg].id),'main'),nav(g,'Other games','games')],'CARTRIDGE '+(arg+1))
     case 'gameover': {
       const game=g.lastGame

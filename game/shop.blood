@@ -3,6 +3,11 @@ namespace rewind
 fn rewind_pose() -> bxr.input.Pose { at(-0.573,1.001,-0.361,0.13) }
 fn player_pose() -> bxr.input.Pose { at(-0.751,1.016,-0.788,0.21) }
 fn till_pose() -> bxr.input.Pose { at(0.839,DESK_Y,-0.67,-0.228) }
+fn console_pose() -> bxr.input.Pose { at(-1.082,1.009,-0.34,0.039) }
+fn console_key(key: i32, level: f32 = 0.0) -> bxr.input.Pose {
+    local(console_pose(),if key == Z_PLAY { 0.111 } else { -0.111 },0.061+level,0.07)
+}
+fn console_key_size() -> math.Vec3 { v(0.059,0.035,0.058) }
 
 fn Room.desk(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
     let k = r.kit
@@ -29,12 +34,13 @@ fn Room.desk(mut r: Room, mut w: bxr.World, mut l: bxr.interact.Locomotion) {
     // Separate silver deck, console with cartridge slot, modem and security monitor.
     r.deck(mut w,at(-1.353,1.016,-0.788,0.096),Z_DVD)
     r.camera = r.crt(mut w,at(-1.341,1.248,-0.786,0.113,-0.05),0.425,k.camera,0x857c83,Z_SECURITY)
-    let con = at(-1.082,1.009,-0.34,0.039)
+    let con = console_pose()
     let _ = k.box(mut w,con,v(0.351,0.103,0.23),0xbec3ce,0.021)
     let _ = k.box(mut w,local(con,0.0,0.052,-0.01),v(0.21,0.023,0.059),NAVY,0.007)
     let _ = k.box(mut w,local(con,0.0,0.064,-0.01),v(0.185,0.004,0.03),BLACK)
     let _ = k.box(mut w,local(con,-0.111,0.05,0.07),v(0.043,0.023,0.037),VIOLET,0.008)
     let _ = k.box(mut w,local(con,0.111,0.05,0.07),v(0.043,0.023,0.037),RED,0.008)
+    for key in [Z_PLAY,Z_EJECT] { r.zone(key,console_key(key),console_key_size(),Z_CONSOLE,true) }
     let _ = k.image(mut w,k.signs,local(con,0.0,0.0,0.117),0.222,0.06,22)
     r.zone(Z_CONSOLE,con,v(0.37,0.14,0.233),0,true)
     let modem = at(1.348,1.003,-0.805,-0.197)

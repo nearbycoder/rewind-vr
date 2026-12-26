@@ -81,17 +81,30 @@ export class Shift {
     this.applySettings()
     this.notes=new Notes(this)
     this.notes.labels()
-    this.mix.inside(true)
+    this.mix.inside(!document.hidden)
     this.setScene()
     if(this.intro.year===1988 && !this.tour && this.s.a.start_year!==1988 && campaign.id==='career')this.show('restart',{...campaign,year:1988})
-    document.addEventListener('visibilitychange',()=>{
-      if(document.hidden){this.save();this.keys.clear();this.pads.clear();this.mix.inside(false)}
-      else this.mix.inside(true)
-    })
-    window.addEventListener('pagehide',()=>this.save())
-    window.addEventListener('blur',()=>{this.keys.clear();this.pads.clear()})
+    const hide=()=>{
+      this.save()
+      this.releaseInputs()
+      this.track('',false)
+      this.mix.inside(false)
+    }
+    const show=()=>{if(!document.hidden){this.mix.inside(true);this.refresh()}}
+    document.addEventListener('visibilitychange',()=>document.hidden?hide():show())
+    window.addEventListener('pagehide',hide)
+    window.addEventListener('pageshow',show)
+    window.addEventListener('blur',()=>this.releaseInputs())
+  }
+  releaseInputs(){
+    this.keys.clear()
+    this.pads.clear()
+    this.ui.xrButton=null
+    this.game?.release()
+    this.gate=true
   }
   setScene(){
+    this.resetMedia()
     this.zoomed=false;this.spin=0;this.answer=-1
     this.present=null
     this.stack=[]
@@ -100,6 +113,8 @@ export class Shift {
     this.lastRealm=-1
     const {a}=this.s
     if(this.tour){this.station(0);return}
+    // The save holds the cartridge and best scores. A live cabinet run exists only in this tab.
+    if(a.hand===H.CONSOLE&&a.playing)this.s.act(A.PAUSE)
     this.host.go(a.mode===M.ARCADE?3:0)
     if(a.phase>=P.CLOSED)this.goto('report')
     else if(a.mode===M.ARCADE&&!this.host.xr)this.goto('games')
@@ -110,8 +125,6 @@ export class Shift {
   switch(campaign,resume){
     const same=this.s.campaign.id===campaign.id
     if(!same)this.save()
-    if(this.media)this.closeMedia()
-    this.track('',false)
     const next=byId(campaign.id)
     this.s.start(next,{year:campaign.year})
     this.book=new Book(this.s)
@@ -121,7 +134,6 @@ export class Shift {
       this.toast('That save could not be read. Choose a new game to replace it.',true)
     }
     this.tour=false
-    this.keys.clear()
     this.chooser=''
     this.setScene()
     this.mix.play('door')
@@ -159,6 +171,7 @@ export class Shift {
   }
   async leave(){
     this.save()
+    this.track('',false)
     this.mix.inside(false)
     if(this.host.xr)await this.host.exit()
     location.href='./'
@@ -320,6 +333,7 @@ export class Shift {
     if(n===N.PLAYING && a.hand===H.CONSOLE){
       this.startGame(Math.max(0,games.findIndex(m=>m.title===s.catalog[a.selected].title)))
     }else if(framesThatOpen.has(n)||a.phase>=P.CLOSED){
+      this.resetMedia()
       this.goto('report')
     }else if(a.phase!==was || n===N.ARRIVED || n===N.BEGUN || n===N.FILED || n===N.CORRECT || n===N.DOWN || n===N.WORLD || n===N.FOUND){
       this.goto('guide')
@@ -367,8 +381,7 @@ export class Shift {
     this.refresh()
   }
   changedXR(active){
-    this.keys.clear()
-    this.pads.clear()
+    this.releaseInputs()
     if(this.media)this.closeMedia()
     this.host.controls[12]=1
     this.clipboard=false

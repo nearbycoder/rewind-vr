@@ -105,13 +105,16 @@ export class UI {
       else g.show('menu')
       return
     }
+    if((k==='Space'||k==='Enter')&&e.target.tagName==='BUTTON'){e.stopImmediatePropagation();return}
     if(g.media) {
-      if(g.media==='game'&&padKeys[k]){g.keys.add(padKeys[k]);block()}
+      if(g.media==='game'&&padKeys[k]){
+        block()
+        if(!e.repeat){g.keys.add(padKeys[k]);g.game.tap(padKeys[k])}
+      }
       else if(k==='Space'){block();if(!e.repeat)g.control('play')}
       return
     }
     if(k==='Space'||k==='Enter'){
-      if(e.target.tagName==='BUTTON'){e.stopImmediatePropagation();return}
       if(!g.panel&&!g.tour){block();if(!e.repeat)g.use(this.hotkeys[0]);return}
     }
     if(k==='KeyQ'){block();if(!e.repeat)g.toggle();return}
@@ -158,7 +161,7 @@ export class UI {
     by('volume').setAttribute('aria-pressed',String(!g.settings.volume))
     const incident=alertFor(s)
     text('incident',incident?'!  '+incident[0]:'')
-    if(g.media){this.screen(g);return}
+    if(g.media){show('notice',false);this.screen(g);return}
     if(g.panel)this.drawSheet(g)
     else {
       if(this.wasDialog)by('scene').focus({preventScroll:true})
@@ -291,23 +294,35 @@ export class UI {
     if(oldFocus>=0)root.children[oldFocus]?.focus({preventScroll:true})
   }
   screen(g){
+    const opening=this.wasDialog!==true
     this.wasDialog=true
     text('channel',channel(g))
-    const keys=by('transport')
-    keys.className=g.media==='game'?'arcade':''
-    keys.replaceChildren()
-    for(const key of controls(g)){
-      const b=el('button','transport '+key,transport(g,key))
-      b.setAttribute('aria-label',key)
-      if(g.media==='game'){
-        b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);g.pads.add(key)}
-        b.onpointerup=b.onlostpointercapture=b.onpointercancel=()=>g.pads.delete(key)
-        b.oncontextmenu=e=>e.preventDefault()
-      }else b.onclick=()=>g.control(key)
-      keys.append(b)
+    const keys=by('transport'),arcade=g.media==='game',list=controls(g)
+    if(!same(keys,list.map(label=>({label})),g.media)){
+      keys.className=arcade?'arcade':''
+      keys.replaceChildren()
+      for(const key of list){
+        const b=el('button','transport '+key)
+        b.setAttribute('aria-label',key)
+        if(arcade){
+          b.onpointerdown=e=>{
+            if(e.button!==0)return
+            e.preventDefault()
+            b.setPointerCapture(e.pointerId)
+            g.pads.add(key)
+            g.game.tap(key)
+          }
+          b.onpointerup=b.onlostpointercapture=b.onpointercancel=()=>g.pads.delete(key)
+          b.oncontextmenu=e=>e.preventDefault()
+          // Native keyboard and assistive clicks have no preceding pointer press.
+          b.onclick=e=>{if(e.detail===0)g.game.tap(key)}
+        }else b.onclick=()=>g.control(key)
+        keys.append(b)
+      }
+      if(arcade)keys.append(el('p','pad-help','WASD or arrows to move • Space for action'))
     }
-    if(g.media==='game')keys.append(el('p','pad-help','WASD or arrows to move • Space for action'))
-    by('stop').focus({preventScroll:true})
+    list.forEach((key,i)=>{keys.children[i].textContent=transport(g,key)})
+    if(opening)by('picture').focus({preventScroll:true})
     this.project(g)
   }
   project(g){
@@ -319,7 +334,7 @@ export class UI {
     if(g.host.xr){this.tablet.paint();return}
     text('notice',g.message)
     by('notice').classList.toggle('bad',g.warning)
-    show('notice',g.message)
+    show('notice',g.message&&!g.media)
   }
   frame(g,label,changed){
     if(g.host.xr)return

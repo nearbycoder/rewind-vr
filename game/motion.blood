@@ -190,6 +190,9 @@ fn Room.animate(mut r: Room, mut w: bxr.World, s: Store, f: bxr.input.Frame, con
     let dt = f.dt
     let time = f.time
     let lit = a.power != 0
+    // The counter CRT can use the cabinet's live texture directly, without a second video upload.
+    let channel = if lit && a.hand == H_CONSOLE && a.playing != 0 { r.kit.arcade } else { r.kit.video }
+    if w.material_of(r.screen) != channel { w.set_material(r.screen,channel) }
     if r.last_rev != s.stock_revision {
         r.restock(mut w,s)
         r.last_rev = s.stock_revision

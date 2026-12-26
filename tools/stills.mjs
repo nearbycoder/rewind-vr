@@ -4,14 +4,56 @@ import { mkdirSync } from 'node:fs'
 import { loadImage } from '@napi-rs/canvas'
 import { launch } from '../tests/e2e/browser.mjs'
 import * as hands from '../tests/e2e/hands.mjs'
-import { Phase as P } from '../content/contract.js'
+import { Item as I } from '../content/contract.js'
 import { loadFonts,save,scene,rect,grad } from './paint.mjs'
 
 const out='public/images/'
 mkdirSync(out+'shots',{recursive:true})
 const wait=ms=>new Promise(done=>setTimeout(done,ms))
 const sale=async ctx=>{await hands.arrival(ctx);await wait(700);const {target}=await ctx.state();return (await hands.caseOf(ctx,target)).index}
+// Landscape gallery. Turn off the optional hand hints, keeping the dialogue and all in-store displays.
+const gallery={
+  async 'first-try'({ctx,page,snap}){
+    const box=await sale(ctx)
+    await hands.grab(ctx,'right',box,[.065,.045,0])
+    await hands.carry(ctx,'right',box,hands.scanner,{within:.02})
+    await page.waitForFunction(()=>shift.s.a.scanned)
+    await hands.carry(ctx,'right',box,[.194,1.378,-.363],{within:.02})
+    await page.waitForFunction(()=>!shift.message)
+    await snap('first-try',-13,-10,1.15)
+  },
+  async 'new-releases'({ctx,page,go,snap}){
+    await go(1);await wait(2300)
+    await hands.step(ctx,-3.4)
+    await page.evaluate(()=>headset.position.z+=.21)
+    await hands.reach(ctx,'right',[-2.99,1.33,-4.36],{tip:true,within:.02})
+    await snap('new-releases',-28,-9,1.16)
+  },
+  async 'please-rewind'({ctx,page,snap}){
+    await hands.serve(ctx)
+    const box=(await hands.caseOf(ctx,(await ctx.state()).return_id)).index
+    await hands.open(ctx,box)
+    await hands.takeOut(ctx)
+    await page.evaluate(()=>{const a=Math.PI/4;arms.input('right').quaternion.set(0,0,Math.sin(a),Math.cos(a))})
+    await hands.carry(ctx,'left',box,[-.12,1.32,-.345],{within:.02})
+    await hands.carry(ctx,'right',I.TAPE,[.119,1.33,-.318],{within:.02})
+    await page.waitForFunction(()=>!shift.message)
+    await snap('please-rewind',3,-17,1.28)
+  },
+  async 'free-play'({ctx,page,go,snap}){
+    await go(3);await wait(2100)
+    await page.evaluate(()=>headset.position.x-=.252)
+    await ctx.frames(12)
+    await hands.reach(ctx,'left',[4.934,1.29,.14],{within:.02})
+    await hands.squeeze(ctx,'left')
+    await hands.reach(ctx,'right',[4.975,1.16,.55],{tip:true,within:.02})
+    await hands.reach(ctx,'left',[4.87,1.29,.14],{within:.02})
+    await page.waitForFunction(()=>shift.game?.score>0)
+    await snap('free-play',20,-12,1.24)
+  }
+}
 const shots={
+  ...gallery,
   async counter({ctx,snap}){
     const box=await sale(ctx)
     await hands.grab(ctx,'right',box)
@@ -58,6 +100,7 @@ async function take(name){
   }
   try{
     await hands.clockIn(ctx,'metaQuest3',name==='horror'?'mode=nightmare':'')
+    if(name in gallery)await page.evaluate(()=>shift.settings.hints=false)
     await shots[name]({ctx,page,snap,go:async n=>{await page.evaluate(n=>shift.host.go(n),n);await frames(6)}})
     if(errors.length)throw Error(errors.join('\n'))
     console.log('Took',name)

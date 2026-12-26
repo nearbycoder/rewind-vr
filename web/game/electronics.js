@@ -210,13 +210,23 @@ export class Electronics {
       this.upload(11)
       this.nextCamera=now+(this.show==='camera'?.1:.31)
     }
+    if(a.hand===H.CONSOLE&&a.playing&&a.power)return
     if(force || (now>=this.nextTV && (near||this.show==='video'||a.realm===1))){
       const c=this.buffers[7]
       const insert=a.hand===H.PLAYER
       const id=insert?a.selected:(this.demo||Math.max(0,a.staffpick))
       const item=s.catalog[id]
       if(!a.power || !this.vcrOn)solid(c)
-      else if(a.hand===H.CONSOLE && a.playing)c.drawImage(this.screen(8),0,0)
+      else if(a.hand===H.CONSOLE){
+        solid(c,'#0c1331')
+        text(c,'BK/R   •   CARTRIDGE READY',29,62,36,'#79f2d1')
+        text(c,s.catalog[a.selected].title.toUpperCase(),29,136,45,'#ffcf39',422)
+        for(const [y,color,label] of [[195,'#ff4359','START GAME'],[258,'#9868ff','EJECT CARTRIDGE']]){
+          fill(c,30,y,34,30,color)
+          text(c,label,86,y+28,38,'#fff4d8')
+        }
+        scanlines(c,now)
+      }
       else {
         const t=insert?Math.min(23.98,s.stock[id].position/10):(now+5.2)%24
         drawTrailer(c,item,t,480,360)

@@ -4,6 +4,10 @@ The cabinet plays four original games. Each round starts immediately, lasts up t
 
 ## Playing a round
 
+In a headset, grab a cabinet stick and steer it by hand. Tap a button or pull the trigger for action. Let go and walk away to quit. On the counter console, use the left thumbstick and either trigger. With tracked hands, pinch and move your left hand to steer and pinch your right hand for action. The purple button ejects the cartridge. After a break or reload, the red button starts a fresh round with the same cartridge. Completed high scores stay on the device.
+
+On a flat screen, use the arrows or WASD and Space, or use the direction buttons and ACTION. Escape closes the player.
+
 | Cartridge | Goal | Controls and scoring |
 | --- | --- | --- |
 | Grand Theft Shopping Cart | Bank 12 items at the getaway van along the north wall. | Steer in four directions or diagonally. Drive over sparkling tapes and patio sets. Carry up to three items. Hold action to boost through security. |
@@ -36,6 +40,7 @@ function drawFrame(ctx, dtSeconds, buttons) {
 ```
 
 - Pass elapsed **seconds** and the current Boolean values of `left`, `right`, `up`, `down` and `action`. Missing buttons are released. Send held states every frame and release an action before the next tap. Consume the selector press before handing controls to a new game.
+- For event-driven inputs, call `round.tap(name)` on each new press so even taps shorter than a host frame register. Pass the held state to `step` as usual. Call `round.release()` when the window loses focus to clear held and pending inputs.
 - The [cartridge clock](../web/arcade/cartridge.js) advances at 60 fixed ticks per second. It buffers short presses between ticks and handles batched updates. To pause, stop calling `step` and resume with a fresh time delta. The default seed is 1. Passing the same numeric seed and inputs reproduces a round.
 - Draw to a Canvas 2D texture at 320 × 240 or the default 640 × 480. The cartridge clips to its 4:3 viewport and restores the host transform and drawing settings. It needs no DOM, asset fetch, engine bindings or audio API. Load Press Start 2P at weight 400, Space Mono at 700 and Barlow Condensed at 900 in the host for the intended type.
 - `score` is an integer. `over` and `won` are Booleans. Once `over` is true, stepping freezes. Store the result once and construct a fresh instance for replay.

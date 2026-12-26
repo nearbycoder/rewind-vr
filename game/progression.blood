@@ -156,6 +156,8 @@ fn Store.close_shift(mut s: Store) -> i32 {
     if s.a.phase == P_FINISHED || s.a.phase == P_CLOSED { return N_CANT_NOW }
     if s.a.mode == M_NIGHTMARE || s.a.mode == M_ARCADE || s.a.mode == M_ASMR { return N_CANT_NOW }
     if s.a.mode == M_RUSH || s.a.mode == M_CHALLENGE {
+        s.a.motor = 0
+        s.a.playing = 0
         s.a.phase = P_FINISHED
         s.a.ending = END_SCORE
         return N_CLOSED

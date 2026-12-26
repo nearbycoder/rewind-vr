@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {session} from './session.mjs'
 import {game,visit as serve} from '../play.mjs'
-import {Phase as P,Hand as H,Spot as Z,Status as S,Action as A} from '../../content/contract.js'
+import {Phase as P,Hand as H,Spot as Z,Status as S,Action as A,fields} from '../../content/contract.js'
 
 test('a customer request, two scans, popcorn, reload, repair, rewind and file',async t=>{
   const {page,click,visit,ready,state}=await session(t)
@@ -218,6 +218,127 @@ test('a slow press survives a refresh and keeps keyboard focus',async t=>{
   await page.mouse.up()
   assert.equal((await state()).selected,4)
   assert.ok(await page.getByRole('button',{name:'Scan case',exact:true}).count())
+})
+
+test('arcade taps, keyboard focus and a completed score survive redraws and a second visit',async t=>{
+  const {page,click,visit,frames,ready}=await session(t)
+  await visit('mode=arcade')
+  const play=async()=>{await click('Splice Shift');await click('Play');await frames()}
+  await play()
+  await page.keyboard.press('ArrowRight')
+  await frames()
+  assert.equal(await page.evaluate(()=>shift.game.cursor),5)
+  await page.keyboard.press('Space')
+  await frames()
+  await click('action')
+  const action=page.locator('#transport .action')
+  await action.hover()
+  await page.mouse.down()
+  await page.evaluate(()=>shift.refresh())
+  await frames()
+  assert.ok(await page.evaluate(()=>shift.pads.has('action')))
+  await page.mouse.up()
+  await frames()
+  assert.deepEqual(await page.evaluate(()=>[shift.game.moves,shift.pads.size]),[3,0])
+  await page.locator('#stop').focus()
+  await page.evaluate(()=>shift.refresh())
+  await page.keyboard.press('Enter')
+  assert.equal(await page.evaluate(()=>shift.panel?.id),'games')
+  await play()
+  await page.keyboard.press('Space') // One turn solves the first deck.
+  await page.waitForFunction(()=>shift.game.score===740)
+  await page.evaluate(()=>shift.game.step(59.95-shift.game.time))
+  await page.waitForFunction(()=>shift.panel?.id==='gameover')
+  assert.match(await page.locator('#bodycopy').innerText(),/740 PTS • Best 740 PTS/)
+  await page.reload()
+  await ready()
+  await click('High scores')
+  assert.match(await page.getByRole('button',{name:'Splice Shift'}).innerText(),/740 PTS/)
+})
+
+test('touch • the arcade direction pad, action and close work in both phone orientations',async t=>{
+  const {page,visit,frames}=await session(t,{page:{viewport:{width:320,height:568},hasTouch:true,isMobile:true,deviceScaleFactor:1}})
+  await visit('mode=arcade')
+  const tap=name=>page.getByRole('button',{name,exact:true}).tap()
+  await tap('Splice Shift')
+  await tap('Play')
+  await tap('right')
+  await frames()
+  for(const [width,height] of [[320,568],[568,320]]){
+    await page.setViewportSize({width,height})
+    await frames()
+    const clear=await page.evaluate(()=>[...document.querySelectorAll('#media button,#picture')].every(b=>{
+      const r=b.getBoundingClientRect()
+      return r.width>=44&&r.height>=44&&r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&
+        b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+    }))
+    assert.ok(clear,'unobstructed controls at '+width+' × '+height)
+    const moves=await page.evaluate(()=>shift.game.moves)
+    await tap('action')
+    await frames()
+    assert.equal(await page.evaluate(()=>shift.game.moves),moves+1)
+  }
+  await tap('Close player')
+  assert.ok(await page.locator('#media').isHidden())
+})
+
+test('a loaded cartridge can start after a reload and releases the controls at the rush deadline',async t=>{
+  const {page,click,visit,ready,state,frames}=await session(t)
+  await visit('mode=rush')
+  for(const name of ['Manager','Collection','Cartridges'])await click(name)
+  await page.locator('#find').fill('Grand Theft')
+  for(const name of ['Grand Theft Shopping Cart','Take case','More','Open case','Take out game','Load console','Start game'])await click(name)
+  await frames()
+  assert.ok(await page.evaluate(()=>shift.game.frame>0))
+  assert.ok(await page.locator('#notice').isHidden())
+  await page.reload()
+  await ready()
+  assert.deepEqual(await page.evaluate(()=>[shift.s.a.hand,shift.s.a.playing,shift.game]),[H.CONSOLE,0,null])
+  await click('Start game')
+  await page.keyboard.down('KeyA')
+  await page.evaluate(index=>{
+    const save=shift.s.save()
+    save.data[2+index]=1795
+    if(!shift.s.restore(save))throw Error('Invalid rush checkpoint')
+  },fields.Ledger.indexOf('shift_time'))
+  await page.waitForFunction(p=>shift.s.a.phase===p,P.FINISHED)
+  assert.deepEqual(await page.evaluate(()=>[shift.panel.id,shift.media,shift.s.a.playing,shift.game,shift.projection,shift.keys.size,shift.pads.size]),
+    ['report','',0,null,null,0,0])
+  await page.keyboard.up('KeyA')
+  await click('Play again')
+  await click('New game')
+  assert.equal((await state()).phase,P.REQUEST)
+  assert.ok(await page.locator('#media').isHidden())
+})
+
+test('a new CD selection survives an old play rejection and stops for a game, page exit or closing time',async t=>{
+  const {page,click,visit,state,ready}=await session(t)
+  await visit()
+  const next=()=>page.keyboard.press('ArrowRight')
+  await click('Manager');await next();await click('Equipment');await click('CD sampler')
+  await page.evaluate(()=>{shift.track('modem');shift.track('rain')})
+  await page.waitForFunction(()=>shift.sampler.currentTime>0)
+  assert.equal(await page.evaluate(()=>shift.cd),'rain')
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
+  await page.waitForFunction(()=>shift.mix.ctx.state==='suspended')
+  const stopped=async()=>assert.deepEqual(await page.evaluate(()=>[shift.cd,shift.sampler.paused]),['',true])
+  await stopped()
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')))
+  await page.waitForFunction(()=>shift.mix.ctx.state==='running')
+  await click(/Rain at closing time/)
+  await page.keyboard.press('Escape')
+  await next();await click('Arcade games');await click('Midnight Drop');await click('Play')
+  await stopped()
+  await page.keyboard.press('Escape')
+  await click('Manager');await next();await next();await click('Close shift')
+  await page.evaluate(()=>shift.track('rain'))
+  await click('Close shift')
+  await stopped()
+  await click('Start next Friday')
+  await page.reload()
+  await ready()
+  assert.equal((await state()).day,2)
+  assert.deepEqual(await page.evaluate(()=>[shift.s.a.year,shift.media,shift.cd]),[1999,'',''])
 })
 
 test('guided store tour reaches every stop without writing a game save',async t=>{

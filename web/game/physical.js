@@ -51,12 +51,15 @@ export const tag=(g,spot,arg)=>{
   if(spot===Z.BOX && a.hand!==H.CLOSED)return a.hand===H.OPEN?'Close case':'Return to case'
   if(spot===Z.CUSTOMER && a.phase===P.RECEIPT)return 'Next customer'
   if(atTill(spot)&&!g.tour)return a.phase>=P.CLOSED?'Shift report':counter(s,spot)[0]
+  if(arg===Z.CONSOLE&&(spot===Z.PLAY||spot===Z.EJECT))return spot===Z.PLAY?'Start game':'Eject cartridge'
   if(spot===Z.KEEPSAKE){const {text,sub}=keepsake(s,arg);return text+' · '+sub}
   if(spot===Z.DISPLAY)return arg?'Staff picks':'Promo stand'
   return labels[spot]??''
 }
 
 const decks={[Z.DECK]:'deck',[Z.VCR]:'vcr',[Z.DVD]:'dvd',[Z.CONSOLE]:'console'}
+const loaded=s=>s.a.hand===H.REWINDER?Z.DECK:s.a.hand===H.CONSOLE?Z.CONSOLE:
+  s.a.hand===H.PLAYER?(s.stock[s.a.selected].format===F.DVD?Z.DVD:Z.VCR):null
 const aisle=['','Action','Horror','Comedy','Family','Sci-Fi','Drama','','']
 export function physical(g,spot,arg,edge) {
   const {s}=g,{a}=s,t=s.stock[a.selected]
@@ -143,13 +146,13 @@ export function physical(g,spot,arg,edge) {
     case Z.DECK:case Z.DVD:case Z.VCR:case Z.CONSOLE:
       if(a.hand===H.OUTSIDE)g.load(decks[spot])
       else if(a.hand===H.REWINDER&&spot===Z.DECK)act(a.motor?A.PAUSE:t.position?A.REWIND:A.EJECT)
-      else if(a.hand===H.PLAYER&&spot!==Z.DECK&&spot!==Z.CONSOLE||a.hand===H.CONSOLE&&spot===Z.CONSOLE)act(a.playing?A.PAUSE:A.PLAY)
+      else if(loaded(s)===spot)act(a.playing?A.PAUSE:A.PLAY)
       else view(decks[spot])
       break
     case Z.REWIND:case Z.PLAY:case Z.EJECT:{
       const deck=decks[arg]??'deck'
       if(a.hand===H.OUTSIDE)g.load(deck)
-      else if(a.hand<H.REWINDER || ((a.hand===H.REWINDER)!==(deck==='deck')))view(deck)
+      else if(loaded(s)!==(arg||Z.DECK))view(deck)
       else if(spot===Z.REWIND)act(a.motor?A.PAUSE:A.REWIND)
       else if(spot===Z.PLAY)act(a.playing?A.PAUSE:A.PLAY)
       else act(A.EJECT)
