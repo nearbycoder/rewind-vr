@@ -158,15 +158,23 @@ export function menu(g) {
         button('Turn left',()=>g.turn(1),'Snap 30°'),button('Turn right',()=>g.turn(-1),'Snap 30°')
       ],'STORE DIRECTORY')
     case 'settings': {
-      const p=g.settings
       return page('Comfort & sound','Changes are saved on this device.',[
         nav(g,'Height and reach','fit','Fit the shop to your body'),
+        nav(g,'Sound mix','sound','Music, voices, effects and rain'),
         toggle(g,'fetch','Fetch from the aisles','VR',['Never','Some visits','Always']),toggle(g,'smooth','Smooth walk','VR'),
         toggle(g,'turn','Turning','VR',['Snap 30°','Snap 45°','Smooth']),
         button('Recenter',()=>{g.host.calibrated=false;g.travel(g.host.station)},'Back to your station, facing it'),
-        button('Sound level',()=>g.set('volume',p.volume>=.99?0:Math.min(1,p.volume+.2)),Math.round(p.volume*100)+'% · cycle'),
-        button('Rain & thunder',()=>g.set('rain',p.rain>=.99?0:Math.min(1,p.rain+.2)),Math.round(p.rain*100)+'% · cycle'),
-        toggle(g,'voices','Customer voices'),toggle(g,'hints','Object labels'),toggle(g,'large','Large text'),toggle(g,'quality','Flat resolution','',['Economy','Auto','High'])
+        toggle(g,'hints','Object labels'),toggle(g,'large','Large text'),toggle(g,'quality','Flat resolution','',['Economy','Auto','High'])
+      ],'PREFERENCES')
+    }
+    case 'sound': {
+      const level=(key,title)=>{
+        const n=Math.round(g.settings[key]*100)
+        return button(title,()=>g.set(key,n===100?0:Math.min(100,20*(1+Math.floor(n/20)))/100),n+'% · cycle')
+      }
+      return page('Sound mix','The shop radio plays “Due Back Monday”. Eva’s captions stay on even with the sound off.',[
+        level('volume','Sound level'),level('music','Store radio'),level('clerk','Clerk voice'),
+        toggle(g,'voices','Customer voices'),level('effects','Sound effects'),level('rain','Rain & thunder')
       ],'PREFERENCES')
     }
     case 'fit': {

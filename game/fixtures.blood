@@ -81,6 +81,7 @@ struct Kit {
     bubble: bxr.MaterialId
     notepad: bxr.MaterialId
     caption: bxr.MaterialId
+    aside: bxr.MaterialId
     labels: bxr.MaterialId
     tip: bxr.MaterialId
     ceiling: bxr.MaterialId
@@ -94,7 +95,7 @@ fn picture(mut w: bxr.World, tex: u32, columns: f32 = 1.0, rows: f32 = 1.0, alph
     let flags = if alpha { bxr.abi.MATF_BLEND | bxr.abi.MATF_NO_DEPTH_WRITE } else { 0u32 }
     w.material(bxr.Material {
         shade: bxr.abi.SHADE_UNLIT, texture: tex, flags
-        params: math.Vec4.new(1.0, columns, rows, if repeat { if tex==23 { 46.0 } else { 43.0 } } else if tex==6 { 47.0 } else if tex==2 || tex==3 || tex==4 || tex==12 || tex==16 || tex==17 || tex>=24 { 44.0 } else if tex==7 || tex==8 || tex==9 || tex==11 { 45.0 } else { 42.0 })
+        params: math.Vec4.new(1.0, columns, rows, if repeat { if tex==23 { 46.0 } else { 43.0 } } else if tex==6 { 47.0 } else if tex==2 || tex==3 || tex==4 || tex==12 || tex==16 || tex==17 || (tex>=24 && tex<=31) { 44.0 } else if tex==7 || tex==8 || tex==9 || tex==11 { 45.0 } else { 42.0 })
     })
 }
 fn Kit.new(mut w: bxr.World) -> Kit {
@@ -139,10 +140,11 @@ fn Kit.new(mut w: bxr.World) -> Kit {
     let tip = picture(mut w,22,1.0,1.0,true)
     let ceiling = picture(mut w,23,5.0,5.5,false,true)
     let posters = picture(mut w,24,4.0,2.0)
+    let aside = picture(mut w,32,1.0,1.0,true)
     let prints = [closeup; 7]
     for i in 0..7u64 { prints[i] = picture(mut w,25+i.to_u32()) }
     Kit { pivot, cube, soft, sheet, rod, ball, hoop, cone, field, strip, paint, plastic, lamp, glass, jackets, signs, decals,
-        carpet, street, video, arcade, terminal, panel, camera, closeup, portal, ghost, shadow, receipt, aisle, bubble, notepad, caption, labels, tip, ceiling, posters, prints }
+        carpet, street, video, arcade, terminal, panel, camera, closeup, portal, ghost, shadow, receipt, aisle, bubble, notepad, caption, aside, labels, tip, ceiling, posters, prints }
 }
 
 /// A sheet facing +Z like `bxr.geo.quad`, in `across` by `up` squares.

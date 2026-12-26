@@ -145,6 +145,7 @@ fn Clerk.new(mut w: bxr.World, k: Kit) -> Clerk {
     w.set_shown(c.desk.root,false)
     w.set_shown(c.desk.bubble,false)
     w.set_shown(c.desk.caption,false)
+    w.set_shown(c.desk.aside,false)
     w.set_shown(c.desk.arrow,false)
     w.set_shown(c.desk.tip,false)
     for e in c.desk.halos { w.set_shown(e,false) }
@@ -188,6 +189,7 @@ fn Clerk.sleep(mut c: Clerk, mut w: bxr.World, mut r: Room) {
     w.set_shown(c.desk.root,false)
     w.set_shown(c.desk.bubble,false)
     w.set_shown(c.desk.caption,false)
+    w.set_shown(c.desk.aside,false)
     w.set_shown(c.desk.arrow,false)
     w.set_shown(c.desk.tip,false)
     for e in c.desk.halos { w.set_shown(e,false) }
@@ -1216,6 +1218,13 @@ fn Clerk.draw(mut c: Clerk, mut w: bxr.World, s: Store, mut p: Props, r: Room, f
     let talk = ctl[16] > 0.5 && a.realm == 0 && c.here
     w.set_shown(c.desk.bubble,talk)
     if talk { place(mut w,c.desk.bubble,facing(v(0.54,1.85,-1.42),head)) }
+    // The other clerk speaks from the left. Leave the customer's bubble, the hands and training labels alone.
+    let aside = ctl[17] > 0.5
+    w.set_shown(c.desk.aside,aside)
+    if aside {
+        let where = f.head.compose(at(-0.25,0.23,-0.82)).pos
+        place(mut w,c.desk.aside,facing(where,head))
+    }
     let note = ctl[15] > 0.5
     w.set_shown(c.desk.caption,note)
     if note {

@@ -1,17 +1,41 @@
 # Video store sound cues
 
-The [manifest](../public/sounds/manifest.json) maps each case-sensitive cue ID to a filename relative to the manifest. The 42 variable-bitrate MP3s total just under 1 MiB. All use 48 kHz audio. Rain and thunder are stereo. The other cues are mono so the game can place them at the relevant object in the shop.
+The [manifest](../public/sounds/manifest.json) maps each case-sensitive cue ID to a filename. The 56 MP3s total 1,900,744 bytes (1.81 MiB). All use 48 kHz audio. Rain, thunder and the shop radio are stereo. The other cues are mono.
 
-## Playback
+## Playing a shift
 
-Decode each file once and reuse its buffer. Only `rain` and `rewind` loop. Both have crossfades built into the audio. With a decoder that removes MP3 encoder delay and padding, loop the entire decoded buffer. If a platform leaves extra silence, account for that padding before looping.
+Use **Pause → Settings → Sound mix** to adjust the master level (78%), store radio (40%), clerk voice (100%), customer voices (on), effects (100%) and rain and thunder (46%). The speaker button mutes the whole shop. Settings stay on the device. A player who previously turned customer voices off starts with the clerk muted too.
 
-- Fade the rain in over about a second and keep it under the counter sounds. The fluorescent hum is already in the mix. Trigger thunder separately so it needn't repeat with the rain. The game strikes lightning first and plays the thunder after it, sooner when it is close.
-- The hum, the cooler, rain heard through the glass, and everything in the horror bed are synthesized in `web/engine/air.js`, so they have no files here.
-- Start the motor when the deck engages. Fade it out over 50–100 ms as the brake catches and play `clunk` once. The motor file contains no start or stop.
-- Use one-shot cues for individual actions. For a sale, start the drawer first, allow the bell to ring over the receipt printer, and play the tear when the player takes the receipt. Leave a pause between phone rings and stop ringing when the handset is lifted.
+[The mixer](../web/engine/sound.js) waits for a gesture and decodes cues on demand. It shares one buffer per file and stops pending sounds on pause, loss of focus or a new shift. After a failed download or decode, the mixer waits 30 seconds before retrying, or until the browser comes online. Already decoded cues keep working offline. Captions and the customer's own dialogue work with no audio device.
 
-Durations below are rounded to milliseconds after decoding. Only the two rows marked **loop** repeat.
+### Store radio
+
+**Due Back Monday** (`due-back-monday`, 40.320 seconds) is an original synth-pop instrumental with electric piano, a warm pad, muted bass and a soft drum machine. [The radio](../web/engine/radio.js) leaves 75 seconds for the room after the last chord. It drops to 28% of its set level for Eva and 55% for a customer. The CD sampler, a running game, a video, a power cut, closing time and pause interrupt the song. A new game resets its position. The tour, ASMR and Analog Nightmare keep their own atmosphere.
+
+### Eva at the counter
+
+[The same event](../web/game/eva.js) selects the recording and the written line on the flat display and in the headset. Eva leaves at least 4.5 seconds between lines and waits 40 seconds before repeating one. If the clip takes over 420 ms to arrive, the caption stands on its own. The regulars keep their wordless voices, clues and replies. Eva stays out of the tour, ASMR, Analog Nightmare and Retro Arcade.
+
+| Cue | Seconds | When | Caption |
+| --- | ---: | --- | --- |
+| `eva-nights` | 2.849 | Opening at the counter or starting another Friday | Welcome to nights. The coffee’s from Tuesday. |
+| `eva-request` | 2.497 | A new request or a pause with a case in hand | Check the request. Then scan the case. |
+| `eva-wrong` | 1.891 | A movie misses a film request and another try remains | Wrong movie. Try again. |
+| `eva-pick` | 1.890 | Accepted case or correct quiz answer | That’s the one. Nice pick. |
+| `eva-card` | 0.990 | Trying to collect payment before the card scan | Card first. |
+| `eva-rewind` | 2.570 | An undamaged VHS still needs rewinding | Rewind that one. They’ve seen the ending. |
+| `eva-shelf` | 1.880 | A return or misplaced copy reaches its shelf | Back on the shelf. Beautiful. |
+| `eva-sleep` | 1.030 | Closing the shop for the night | Go get some sleep. |
+
+### The room and the machines
+
+Only `rain` and `rewind` loop. Both have crossfades built into the audio. With a decoder that removes MP3 encoder delay and padding, loop the entire decoded buffer.
+
+- Rain fades in over about a second. The flash precedes thunder by a delay that depends on the distance. [Air](../web/engine/air.js) filters the rain as the listener moves and synthesizes the building hum, cooler and horror ambience.
+- The motor changes pitch as the reel empties. The last second brings in `coast` at the matching offset for the standard or upgraded deck. `brake` plays once when the tape reaches zero, at the rewinder or the VCR. Stopping or ejecting early skips it.
+- A sale opens the drawer and starts the printer 380 ms later. The original card swipe stays distinct from the case reader.
+
+Durations are rounded to milliseconds after decoding.
 
 ### Room and entrance
 
@@ -30,13 +54,17 @@ Durations below are rounded to milliseconds after decoding. Only the two rows ma
 | `pickup` | 0.268 | Lift a tape or case from the counter |
 | `putdown` | 0.258 | Set it back down |
 | `click` | 0.194 | Small plastic catch or tape retainer |
-| `open` | 0.439 | Release and open a hinged case |
-| `close` | 0.289 | Snap the case closed |
+| `unlatch` | 0.461 | Release the catch and swing the case open |
+| `open` | 0.439 | Original hinge, also the fallback if `unlatch` fails |
+| `latch` | 0.289 | Snap the case closed after repacking |
+| `close` | 0.289 | Original snap and fallback for `latch` |
 | `shelve` | 0.430 | Slide a case home against its neighbors |
 | `insert` | 1.262 | Feed a tape into the front-loading deck |
 | `eject` | 1.255 | Release and return a tape |
 | `rewind` | 6.000 | **Loop** while the reels turn |
-| `clunk` | 0.414 | Brake and mechanical end stop |
+| `coast` | 1.000 | Reels slowing through the last second |
+| `brake` | 0.545 | Rewind reaches zero |
+| `clunk` | 0.414 | End of playback and fallback for `brake` |
 | `button` | 0.147 | Press a deck or panel button |
 | `crt` | 0.937 | Switch on a tube television |
 | `tracking` | 1.338 | Brief picture breakup and static |
@@ -49,7 +77,8 @@ Durations below are rounded to milliseconds after decoding. Only the two rows ma
 | Cue | Seconds | Use |
 | --- | ---: | --- |
 | `card` | 0.589 | Swipe a membership card |
-| `scan` | 0.221 | Barcode reader confirmation beep |
+| `reader` | 0.282 | Scanner click and confirmation tone for an accepted case or correct quiz pick |
+| `scan` | 0.221 | Original beep for a repeat scan or fallback |
 | `error` | 0.392 | Low terminal rejection buzz |
 | `drawer` | 1.197 | Cash drawer opening with a bell |
 | `drawerClose` | 0.410 | Push the drawer shut |
@@ -77,10 +106,8 @@ Durations below are rounded to milliseconds after decoding. Only the two rows ma
 
 ## Sources and checks
 
-OpenAI Sound generated the original effects and ambience for this game. All case cues reuse the project's original cassette-handling take. The drawer layers register sounds with a slowed brass bell from the door take. The rewind loop combines motor and tape transport sounds. The room loop blends the rain and fluorescent fixture takes. No music, speech, synthesized replacements or external sound libraries were added.
+OpenAI Sound generated the original recordings, including Eva’s catalog voice, the instrumental and the mechanical effects. The two latch sounds layer the new catches with the original case hinges. The reader retains the original confirmation tone. The drawer blends register sounds with a slowed brass bell from the door take. The rain includes a fluorescent fixture. Edits included trimming, filtering, level adjustment, layering and crossfades. FFmpeg encoded the game-ready files with LAME. Only compressed exports and the manifest ship.
 
-Edits included trimming, speed changes, filtering, level adjustment, layering and crossfades. FFmpeg encoded the edited WAVs with LAME. The repository contains the game-ready exports only.
+FFmpeg and libsndfile agreed on all 56 decoded frame counts. Local transcription checked the eight spoken clips against their captions. The song measures −20.0 LUFS integrated, Eva’s lines −20.1 to −19.0 LUFS and the rewind motor −26.0 LUFS before game gain. The highest estimated true peak in the library is −4.9 dBTP.
 
-FFmpeg and libsndfile decoded every MP3 to the same frame count as its edited WAV. The rain measures −36.7 LUFS integrated, the rewind motor −26.0 LUFS and the thunder −31.6 LUFS before game gain. The loudest estimated true peak across the set is −4.9 dBTP.
-
-Checks also covered silence, waveforms, spectra and the two loop boundaries. Playback was unavailable during preparation. The checks cannot confirm the perceived identity of every effect or how the final mix and loop joins sound on a particular headset or browser.
+[Rule tests](../tests/sound.test.mjs) check the cues against real rental state. Chrome tests cover decoding, actual output after the compressor, mute, interruptions, failed files and the hand-operated deck in two emulated headset profiles. These checks cannot measure perceived balance on physical headset speakers.

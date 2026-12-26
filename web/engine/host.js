@@ -97,7 +97,7 @@ export class Host {
     this.entering=true
     try {
       const xr=await openSession({wants:this.x.wants,renderer:this.renderer,targetHz:90,
-        onEnd:()=>this.flatMode(), onVisibility:()=>{this.last=0}})
+        onEnd:()=>this.flatMode(), onVisibility:()=>{this.last=0;this.view.soundRoom?.()}})
       this.xr=xr
       this.floorSpace=xr.space
       this.calibrated=false

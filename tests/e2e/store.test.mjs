@@ -1,12 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {session} from './session.mjs'
+import {listen} from './audio.mjs'
+import files from '../../public/sounds/manifest.json' with {type:'json'}
+import {lines} from '../../web/game/eva.js'
 import {game,visit as serve} from '../play.mjs'
 import {Phase as P,Hand as H,Spot as Z,Status as S,Action as A,fields} from '../../content/contract.js'
 import {options} from '../../web/game/dialogue.js'
 
 test('a customer request, two scans, popcorn, reload, repair, rewind and file',async t=>{
   const {page,click,visit,ready,state}=await session(t)
+  await listen(page)
   await visit()
   const before=await state()
   assert.equal(before.cash,9200)
@@ -48,7 +52,10 @@ test('a customer request, two scans, popcorn, reload, repair, rewind and file',a
   await click(/^Adventure • J/)
   assert.equal((await state()).phase,P.REQUEST)
   assert.equal(await page.evaluate(()=>shift.s.stock[0].status),S.SHELF)
-  assert.ok(await page.evaluate(()=>shift.mix.loaded.size>2))
+  const events=await page.evaluate(()=>shopAudio.log())
+  assert.deepEqual(events.map(e=>e.id).filter(id=>['unlatch','rewind','coast','brake','latch'].includes(id)),['unlatch','rewind','coast','brake','latch'])
+  assert.ok(events.find(e=>e.id==='rewind').loop)
+  assert.ok(!events.find(e=>e.id==='coast').loop)
 })
 
 test('importing the same request with a played tape refreshes the choices',async t=>{
@@ -208,6 +215,7 @@ test('touch • a misplaced case stays in hand after a wrong slot and files unde
   await tap('Action • B')
   assert.equal((await state()).sorted,1)
   assert.equal(await page.evaluate(()=>shift.s.stock[5].status),S.SHELF)
+  assert.ok(await page.evaluate(()=>shift.mix.loaded.has('rain')&&![...shift.mix.loaded.keys()].some(id=>id.startsWith('eva-')||id==='due-back-monday')))
 })
 
 test('touch can serve a customer on a small phone without horizontal scrolling',async t=>{
@@ -223,7 +231,9 @@ test('touch can serve a customer on a small phone without horizontal scrolling',
     await b.tap()
   }
   assert.equal((await state()).phase,P.RECEIPT)
+  await page.waitForFunction(()=>shift.mix.radio.track?.source&&shift.mix.ctx.state==='running')
   await page.locator('#menu').tap()
+  await page.waitForFunction(()=>shift.mix.ctx.state==='suspended')
   await page.locator('#dismiss').tap()
   assert.equal(await page.evaluate(()=>document.body.scrollWidth),375)
 })
@@ -343,21 +353,30 @@ test('a new CD selection survives an old play rejection and stops for a game, pa
   await page.evaluate(()=>{shift.track('modem');shift.track('rain')})
   await page.waitForFunction(()=>shift.sampler.currentTime>0)
   assert.equal(await page.evaluate(()=>shift.cd),'rain')
+  const noRadio=async()=>assert.ok(await page.evaluate(()=>!shift.mix.radio.track))
+  await noRadio()
+  await page.evaluate(()=>shift.set('effects',0))
+  assert.ok(await page.evaluate(()=>shift.sampler.muted))
+  await page.evaluate(()=>shift.set('effects',1))
+  assert.ok(await page.evaluate(()=>!shift.sampler.muted))
   await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
   await page.waitForFunction(()=>shift.mix.ctx.state==='suspended')
   const stopped=async()=>assert.deepEqual(await page.evaluate(()=>[shift.cd,shift.sampler.paused]),['',true])
   await stopped()
   await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')))
-  await page.waitForFunction(()=>shift.mix.ctx.state==='running')
+  await page.waitForFunction(()=>shift.mix.ctx.state==='running'&&shift.mix.radio.track?.source)
   await click(/Rain at closing time/)
   await page.keyboard.press('Escape')
   await next();await click('Arcade games');await click('Midnight Drop');await click('Play')
   await stopped()
+  await noRadio()
   await page.keyboard.press('Escape')
+  await page.waitForFunction(()=>shift.mix.radio.track?.source)
   await click('Manager');await next();await next();await click('Close shift')
   await page.evaluate(()=>shift.track('rain'))
   await click('Close shift')
   await stopped()
+  await noRadio()
   await click('Start next Friday')
   await page.reload()
   await ready()
@@ -381,6 +400,7 @@ test('guided store tour reaches every stop without writing a game save',async t=
 test('the haunting moves only behind your back and never follows you into a normal shift',async t=>{
   const {page,visit,frames}=await session(t)
   await visit('mode=nightmare')
+  await page.keyboard.press('Shift')
   const signs=()=>page.evaluate(()=>[shift.host.signal[20],shift.host.signal[21]])
   // Play five seconds of the current tape, rewind it, and step inside.
   const watch=()=>page.evaluate(({A,H})=>{
@@ -407,7 +427,140 @@ test('the haunting moves only behind your back and never follows you into a norm
   assert.ok((await signs())[0]>0)
   await page.evaluate(()=>shift.travel(7))
   await page.waitForFunction(n=>shift.host.signal[20]>n,(await signs())[0])
+  assert.ok(await page.evaluate(()=>shift.mix.air.drone.gain.value>0&&!shift.mix.radio.track&&!shift.eva.text))
   await page.evaluate(()=>shift.switch({...shift.s.campaign,id:'career',mode:0,cash:9200,copies:18},false))
+  await page.waitForFunction(()=>shift.mix.radio.track?.source)
+  assert.equal(await page.evaluate(()=>shift.mix.air.drone.gain.value),0)
   await frames(4)
   assert.deepEqual(await signs(),[0,0])
+})
+
+test('silent startup, clerk, ducking, every MP3, pause and restart through one audio context',async t=>{
+  const {page,visit,click,frames}=await session(t)
+  const loads=[]
+  page.on('request',r=>{if(r.url().endsWith('.mp3'))loads.push(r.url())})
+  await listen(page)
+  await visit()
+  assert.equal(await page.evaluate(()=>shopAudio.contexts),0)
+  assert.equal(loads.length,0)
+  await page.keyboard.press('Shift')
+  await page.waitForFunction(()=>shift.mix.radio.track?.source&&shopAudio.peak>.02)
+  assert.equal(await page.locator('#eva').innerText(),'Eva · '+lines.nights)
+  const decoded=await page.evaluate(async ids=>Promise.all(ids.map(async id=>{
+    const buffer=await shift.mix.get(id)
+    if(!buffer)return [id]
+    let peak=0
+    for(let i=0;i<buffer.numberOfChannels;i++){
+      for(const value of buffer.getChannelData(i))peak=Math.max(peak,Math.abs(value))
+    }
+    return [id,buffer.duration,buffer.numberOfChannels,peak]
+  })),Object.keys(files))
+  for(const [id,duration,channels,peak] of decoded){
+    assert.ok(duration>0&&peak>.001&&peak<1,id+' has non-silent, unclipped samples')
+    assert.equal(channels,['rain','thunder','due-back-monday'].includes(id)?2:1,id)
+  }
+  // A cold greeting is allowed to miss its deadline on a busy runner. Measure the
+  // drop in radio level with a fully loaded reply, starting from full volume.
+  await page.waitForFunction(()=>shift.host.time>shift.eva.next&&shift.mix.radio.track.gain.gain.value>.35)
+  await click('My Dad Is a Robot')
+  await page.waitForFunction(()=>shift.mix.line?.source&&shift.mix.radio.track.gain.gain.value<.15)
+  assert.equal(await page.locator('#eva').innerText(),'Eva · '+lines.request)
+  await click('Scan case')
+  assert.ok((await page.evaluate(()=>shopAudio.log())).some(e=>e.id==='reader'))
+  await click('Pause menu')
+  await page.waitForFunction(()=>shift.mix.ctx.state==='suspended')
+  assert.equal(await page.locator('#eva').isVisible(),false)
+  await click('Settings');await click('Sound mix')
+  assert.match(await page.locator('#bodycopy').innerText(),/Due Back Monday/)
+  await click('Close')
+  await page.waitForFunction(()=>shift.mix.radio.track?.source&&shift.mix.ctx.state==='running')
+  const song='due-back-monday'
+  assert.ok((await page.evaluate(()=>shopAudio.log())).findLast(e=>e.id===song).offset>1)
+  for(const type of ['blur','focus']){
+    await page.evaluate(type=>window.dispatchEvent(new Event(type)),type)
+    await page.waitForFunction(state=>shift.mix.ctx.state===state,type==='blur'?'suspended':'running')
+  }
+  for(let i=0;i<4;i++){
+    await page.evaluate(()=>shift.switch(shift.s.campaign,false))
+    await frames(2)
+  }
+  await page.waitForFunction(()=>shift.mix.radio.track?.source&&shift.mix.loops.get('rain')?.source)
+  // Several video frames can land before the audio thread resumes and reports ended events.
+  await page.waitForFunction(()=>shift.mix.ctx.currentTime>shift.mix.radio.track.start+.04)
+  const log=await page.evaluate(()=>shopAudio.log())
+  for(const id of [song,'rain']){
+    const plays=log.filter(e=>e.id===id)
+    for(let i=1;i<plays.length;i++)assert.ok(plays[i-1].stop<=plays[i].when,id+' never overlaps itself')
+    assert.equal(plays.filter(e=>!e.ended).length,1,id+' plays once')
+    assert.equal(plays.at(-1).offset,0)
+  }
+  assert.equal(log.filter(e=>e.id==='eva-request').length,1)
+  assert.ok(log.filter(e=>e.id==='eva-nights').length<=1)
+  assert.equal(loads.length,Object.keys(files).length)
+  assert.equal(await page.evaluate(()=>shopAudio.contexts),1)
+  assert.ok(await page.evaluate(()=>shopAudio.peak<1))
+  await click('Toggle sound')
+  await page.waitForFunction(()=>shift.mix.master.gain.value<.00001&&shopAudio.sample()<.00001)
+  assert.deepEqual(await page.evaluate(()=>[shift.mix.loops.size,shift.mix.shots.size,!!shift.mix.radio.track]),[0,0,false])
+  await click('Toggle sound')
+  await page.waitForFunction(()=>shift.mix.radio.track?.source&&shopAudio.sample()>.001)
+})
+
+test('a clerk caption still works with muted voice, effects and music, including after a reload',async t=>{
+  const {page,visit,click,ready}=await session(t)
+  await listen(page)
+  await visit()
+  await click('Pause menu');await click('Settings');await click('Sound mix')
+  await click('Clerk voice');await click('Sound effects')
+  for(let i=0;i<4;i++)await click('Store radio')
+  await click('Close')
+  await page.reload()
+  await ready()
+  await page.keyboard.press('Shift')
+  await click('My Dad Is a Robot')
+  await page.waitForFunction(()=>shift.eva.text)
+  assert.equal(await page.locator('#eva').innerText(),'Eva · '+lines.request)
+  assert.deepEqual(await page.evaluate(()=>[shift.mix.clerk,shift.mix.effects,shift.mix.music,shift.mix.talk]),[0,0,0,true])
+  await click('Scan case')
+  await page.waitForFunction(()=>shift.mix.loops.get('rain')?.source)
+  assert.deepEqual(await page.evaluate(()=>[...shift.mix.loaded.keys()]),['rain'])
+  assert.equal(await page.locator('#eva').isVisible(),false)
+})
+
+test('bad audio decodes keep the captions and old beep, and do not retry on every frame',async t=>{
+  const {page,visit,click,frames}=await session(t)
+  const failed=[]
+  await page.route(/\/(due-back-monday|reader|eva-nights)\.mp3$/,r=>{
+    failed.push(r.request().url())
+    return r.fulfill({status:200,contentType:'audio/mpeg',body:'invalid audio'})
+  })
+  await listen(page)
+  await visit()
+  await page.keyboard.press('Shift')
+  await page.waitForFunction(()=>shift.mix.unavailable('eva-nights')&&shift.mix.unavailable('due-back-monday'))
+  assert.equal(await page.locator('#eva').innerText(),'Eva · '+lines.nights)
+  await click('My Dad Is a Robot');await click('Scan case')
+  await page.waitForFunction(()=>shift.mix.loaded.has('scan'))
+  await frames(8)
+  assert.ok((await page.evaluate(()=>shopAudio.log())).some(e=>e.id==='scan'))
+  assert.equal(failed.length,3)
+  await page.unrouteAll()
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await page.waitForFunction(()=>shift.mix.radio.track?.source)
+  assert.equal(await page.evaluate(()=>shift.s.a.phase),P.APPROVED)
+})
+
+test('the first rental and written cues work without Web Audio',async t=>{
+  const {page,visit,click,state}=await session(t)
+  await page.addInitScript(()=>{window.AudioContext=undefined})
+  await visit()
+  await page.keyboard.press('Shift')
+  await page.locator('#eva').waitFor()
+  assert.equal(await page.locator('#eva').innerText(),'Eva · '+lines.nights)
+  for(const label of ['My Dad Is a Robot','Scan case','Join & scan card','Charge $2.99'])await click(label)
+  assert.equal((await state()).phase,P.RECEIPT)
+  assert.equal(await page.evaluate(()=>shift.mix.loaded.size),0)
+  await page.evaluate(()=>{shift.set('volume',0);shift.track('rain')})
+  assert.ok(await page.evaluate(()=>shift.sampler.muted&&!shift.sampler.routed))
+  await page.evaluate(()=>shift.track(''))
 })

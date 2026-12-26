@@ -71,7 +71,7 @@ function press(g,key){
   }else if(key===K.TOTAL){
     if(a.phase===P.RECEIPT)g.toast(outcome(s)+'. '+(rental(s)&&!given(g)?'Hand over the case.':full(a)?'Flip the sign to close.':'Ring the bell.'))
     else if(a.phase!==P.APPROVED)g.toast('Pass the right case over the scanner first.',true)
-    else if(!a.card)g.toast(warnings[N.NEED_CARD],true)
+    else if(!a.card){g.toast(warnings[N.NEED_CARD],true);g.eva.react(N.NEED_CARD)}
     else{g.mix.play('drawer',.8);g.toast(cash(s.total)+'. Put their cash in the drawer.')}
   }else if(key===K.NO_SALE){
     if(a.phase===P.REQUEST||a.phase===P.APPROVED)twice(g,'nosale','Turn them away? Press NO SALE again.',()=>g.act(A.DECLINE))
@@ -125,7 +125,7 @@ export function perform(g,sig){
       if(a.phase===P.RECEIPT&&a.last_title===x&&a.last_grade)break
       if(a.mode===M.NIGHTMARE&&a.special<0&&a.selected<0&&a.spooky===1){found(g);break}
       if(y)learned(g,WALK)
-      take(g,x)
+      if(take(g,x))g.eva.react(N.PICKED)
       break
     case D.LID:
       if(!take(g,x,false))break

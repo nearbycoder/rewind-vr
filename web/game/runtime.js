@@ -9,8 +9,17 @@ import { perform } from './clerk.js'
 import { Senses } from './senses.js'
 import { Prints } from './prints.js'
 import { Weather } from './weather.js'
+import { quietShop } from './eva.js'
 
 export class Runtime extends Shift {
+  samplerLevel(){
+    const player=this.sampler
+    if(!player)return
+    const {volume,effects}=this.settings
+    // A browser without Web Audio may also leave volume to the device buttons.
+    player.muted=!volume||!effects
+    player.volume=player.routed ? .61 : volume*effects*.61
+  }
   track(cue,sound=true){
     if(this.sampler){
       this.sampler.onended=null
@@ -20,7 +29,9 @@ export class Runtime extends Shift {
     if(cue){
       const player=this.sampler??=new Audio()
       player.src='sounds/'+cue+'.mp3'
-      player.volume=this.settings.volume*.61
+      this.mix.radio.stop()
+      this.eva.clear()
+      this.mix.hush()
       // Replacing the source rejects the previous play promise, even for the same track.
       const done=()=>{
         if(player.onended!==done)return
@@ -30,6 +41,7 @@ export class Runtime extends Shift {
       }
       player.onended=done
       this.mix.route(player,[3.43,1.14,2.9])
+      this.samplerLevel()
       player.play().catch(done)
     }else if(sound)this.mix.play('eject')
     if(sound)this.refresh()
@@ -42,6 +54,7 @@ export class Runtime extends Shift {
   }
   watch(kind,id=0){
     this.resetMedia()
+    this.mix.radio.stop()
     this.mix.play(kind==='camera'?'tracking':'crt',.64)
     this.media=kind
     this.electronics.show=kind
@@ -58,6 +71,7 @@ export class Runtime extends Shift {
   startGame(id){
     if(this.game)return
     this.resetMedia()
+    this.mix.radio.stop()
     const console=this.s.a.hand===H.CONSOLE&&this.s.a.playing
     if(console)this.electronics.vcrOn=true
     if(this.host.xr){
@@ -80,6 +94,8 @@ export class Runtime extends Shift {
   resetMedia(){
     this.releaseInputs()
     this.track('',false)
+    if(this.media)this.mix.stopEffects()
+    this.eva.clear()
     this.mix.hush()
     this.electronics.show=''
     this.media=''
@@ -165,7 +181,7 @@ export class Runtime extends Shift {
     const ctl=h.controls
     ctl[2]=h.xr?(this.media==='game'?5:this.clipboard?1:4):this.media||this.panel?1:0
     if(h.xr)this.surroundings(ctl)
-    ctl[10]=+(this.paused||document.hidden)
+    ctl[10]=+(this.paused||!this.mix.room)
     ctl[11]=this.zoomed && !(h.xr && (this.panel || this.media))?1:0
     ctl[13]+=(this.spin-ctl[13])*Math.min(1,dt*12)
     ctl[14]=this.talking>0?1:0
@@ -186,6 +202,7 @@ export class Runtime extends Shift {
     const quiet=this.host.sense[40]&&!this.warning&&!(this.message&&this.messageUntil-this.host.time>2.8)
     ctl[15]=+Boolean(this.notes.tip&&!this.clipboard&&!quiet&&this.media!=='game')
     ctl[16]=+Boolean(this.notes.said&&this.media!=='game')
+    ctl[17]=+Boolean(this.eva.text&&!this.clipboard&&!this.media)
     ctl[18]=+(this.gone>=0)
     ctl[19]=this.cabinet
     ctl[20]=+this.fetch
@@ -208,7 +225,8 @@ export class Runtime extends Shift {
       }
       if(this.previousMotor&&!a.motor&&s.note===N.REWOUND){
         this.save()
-        this.mix.play('clunk')
+        this.mix.brake(a.hand)
+        this.eva.react(N.REWOUND)
         this.handled(N.REWOUND,a.selected)
         this.toast('Rewound to 00:00')
         this.host.haptic(.5,53)
@@ -226,7 +244,9 @@ export class Runtime extends Shift {
     }
     if(this.message && h.time>this.messageUntil){this.message='';this.ui.notify(this)}
     if(!this.tour)this.book.update(dt,changed && (a.mode===M.RUSH||a.motor||a.playing||a.watched))
-    this.mix.frame(dt,a,(s.stock[a.selected]?.position??0)/240)
+    this.eva.frame()
+    const radio=!this.tour&&!quietShop(a.mode)&&a.phase<P.CLOSED&&a.power&&!this.media&&!this.cd&&!a.playing
+    this.mix.frame(a,s.stock[a.selected]?.position??0,radio)
     if(this.present&&h.time>this.present.at){this.toast(this.present.text);this.messageUntil=h.time+5;this.present=null}
     this.senses??=new Senses()
     this.senses.frame(this,dt)

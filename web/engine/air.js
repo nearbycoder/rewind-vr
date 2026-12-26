@@ -7,10 +7,20 @@ export class Air {
   constructor(mix){
     this.mix=mix
     this.on=false
+    this.reset()
+  }
+  reset(){
+    this.tick=0
     this.beep=9
     this.odd=12
     this.beat=0
     this.steps=0
+    if(!this.on)return
+    const now=this.mix.ctx.currentTime
+    for(const node of [this.duct,this.tubes,this.cooler,this.drone]){
+      node.gain.cancelScheduledValues(now)
+      node.gain.setValueAtTime(0,now)
+    }
   }
   // Loops start silent and are only ever turned up and down, so nothing clicks.
   start(){
@@ -26,7 +36,7 @@ export class Air {
       const out=c.createGain()
       out.gain.value=level
       shape(out)
-      this.mix.place(out,at,at?1.3:1,at?.3:0)
+      this.mix.place(out,at,at?1.3:1,at?.3:0,this.mix.master)
       return out
     }
     const rush=(out,type,f,q=.7,speed=1)=>{
@@ -77,7 +87,7 @@ export class Air {
       t+=long+between(.02,.12)
     }
     env.gain.setTargetAtTime(0,t,.12)
-    s.start(now);s.stop(t+.8)
+    m.track(s).start(now);s.stop(t+.8)
   }
   // A shelf taking a weight.
   creak(at,volume){
@@ -92,19 +102,19 @@ export class Air {
     env.gain.linearRampToValueAtTime(0,now+long)
     o.connect(f).connect(env)
     m.place(env,at,1.4,.9)
-    o.start(now);o.stop(now+long+.05)
+    m.track(o).start(now);o.stop(now+long+.05)
   }
   thump(volume,wait=0){
     const c=this.mix.ctx,now=c.currentTime+wait,o=c.createOscillator(),g=c.createGain()
     o.frequency.setValueAtTime(62,now);o.frequency.exponentialRampToValueAtTime(34,now+.13)
     g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(volume,now+.012);g.gain.exponentialRampToValueAtTime(.0008,now+.24)
-    o.connect(g).connect(this.mix.bus);o.start(now);o.stop(now+.27)
+    o.connect(g).connect(this.mix.bus);this.mix.track(o).start(now);o.stop(now+.27)
   }
   // `horror` is how many cursed tapes have been seen, or -1 in every other kind of shop. `pulse` is how hard the
   // clerk's heart is going. Returns true on a heartbeat, so that hands can feel it too.
   frame(dt,{power=true,horror=-1,pulse=0,head=[0,1.6,0],back=[0,0,1]}={}){
     const m=this.mix
-    if(!m.enabled||!m.ctx||m.ctx.state!=='running')return false
+    if(!m.audible||m.ctx.state!=='running')return false
     if(!this.on){if(m.room)this.start();else return false}
     const shop=m.room?m.ambience:0,eerie=horror>=0
     if((this.tick=(this.tick??0)-dt)<=0){
@@ -154,5 +164,5 @@ export class Air {
     return false
   }
   // Whoever stood there is not standing there.
-  gone(){if(this.on){this.thump(.6);this.whisper([this.mix.ear[0]+.3,this.mix.ear[1],this.mix.ear[2]+.4],.16)}}
+  gone(){if(this.on&&this.mix.audible){this.thump(.6);this.whisper([this.mix.ear[0]+.3,this.mix.ear[1],this.mix.ear[2]+.4],.16)}}
 }

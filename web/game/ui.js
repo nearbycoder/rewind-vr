@@ -41,7 +41,9 @@ export class UI {
     by('scene').addEventListener('pointermove',e=>{this.mouse={x:e.clientX,y:e.clientY};this.over=e.pointerType==='mouse'})
     by('scene').addEventListener('pointerleave',()=>{this.over=false})
     by('scene').addEventListener('focus',()=>{this.lastFocus=null})
-    window.addEventListener('pointerdown',()=>g.mix.unlock(),{capture:true})
+    // The VR button unlocks in vr() on activation. A long press must not start the
+    // greeting on the flat page and cut it off when the headset takes over.
+    window.addEventListener('pointerdown',e=>{if(!by('vr').contains(e.target))g.mix.unlock()},{capture:true})
     window.addEventListener('keydown',e=>this.down(g,e),{capture:true})
     window.addEventListener('keyup',e=>g.keys.delete(padKeys[e.code]),{capture:true})
     bind('manage',()=>g.show('manager'))
@@ -96,7 +98,7 @@ export class UI {
       if(!e.shiftKey&&e.target===last){block();first?.focus()}
       return
     }
-    if(!e.repeat)g.mix.unlock()
+    if(!e.repeat&&e.target!==by('vr'))g.mix.unlock()
     if(k==='Escape'){
       block()
       if(this.hiddenHUD)this.hideHUD(false)
@@ -330,6 +332,12 @@ export class UI {
     else if(g.projection)this.context.drawImage(g.projection,0,0,640,480)
   }
   aim(g,sig){this.tablet.aim(g,sig)}
+  caption(words){
+    for(const id of ['eva','eva-panel']){
+      text(id,words?'Eva · '+words:'')
+      show(id,Boolean(words))
+    }
+  }
   notify(g){
     if(g.host.xr){this.tablet.paint();return}
     text('notice',g.message)

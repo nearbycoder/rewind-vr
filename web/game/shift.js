@@ -15,8 +15,9 @@ import { menu } from './menu.js'
 import { available } from './commands.js'
 import { fetching } from './clerk.js'
 import { Notes } from './notes.js'
+import { Eva } from './eva.js'
 
-const modesThatPause=new Set(['menu','settings','fit','help','lesson','switch','restart','modes'])
+const modesThatPause=new Set(['menu','settings','sound','fit','help','lesson','switch','restart','modes'])
 const framesThatOpen=new Set([N.WON,N.CLOSED])
 const checkpoints=new Set([N.FILED,N.PARKED,N.TRACKED,N.WAIVED,N.MEMBER,N.FIXED,N.WINDING,N.RESOLVED,N.NO_MATCH])
 const steps=new Set([N.OPENED,N.REMOVED,N.CHECKED,N.FIXED,N.LOADED,N.EJECTED,N.PACKED,N.SEALED,N.REWOUND])
@@ -39,6 +40,7 @@ export class Shift {
     this.ui=ui
     this.settings=prefs()
     this.mix=new Mixer()
+    this.eva=new Eva(this)
     this.stack=[]
     this.message=''
     this.warning=false
@@ -70,6 +72,7 @@ export class Shift {
     const campaign=this.s.campaign
     if(!this.tour){
       const saved=slot(campaign)
+      this.eva.welcome=!saved
       if(saved && !this.book.accept(saved)){
         this.book.blocked=true
         this.message='Saved game could not be read. Use Restart to replace it.'
@@ -81,20 +84,31 @@ export class Shift {
     this.applySettings()
     this.notes=new Notes(this)
     this.notes.labels()
-    this.mix.inside(!document.hidden)
     this.setScene()
     if(this.intro.year===1988 && !this.tour && this.s.a.start_year!==1988 && campaign.id==='career')this.show('restart',{...campaign,year:1988})
     const hide=()=>{
       this.save()
       this.releaseInputs()
-      this.track('',false)
-      this.mix.inside(false)
+      this.away=true
+      this.soundRoom()
     }
-    const show=()=>{if(!document.hidden){this.mix.inside(true);this.refresh()}}
+    const show=()=>{if(!document.hidden){this.away=false;this.refresh()}}
     document.addEventListener('visibilitychange',()=>document.hidden?hide():show())
     window.addEventListener('pagehide',hide)
     window.addEventListener('pageshow',show)
-    window.addEventListener('blur',()=>this.releaseInputs())
+    window.addEventListener('blur',()=>{this.blurred=true;this.releaseInputs();this.soundRoom()})
+    window.addEventListener('focus',()=>{this.blurred=false;this.soundRoom()})
+    window.addEventListener('online',()=>this.mix.missing.clear())
+  }
+  soundRoom(){
+    // A headset may own focus while its mirror window is blurred.
+    const visible=this.host.xr?this.host.xr.visible:!this.blurred
+    const on=Boolean(visible&&!this.away&&!document.hidden&&(this.tour||!this.paused))
+    if(!on){
+      if(this.cd)this.track('',false)
+      this.eva.clear()
+    }
+    this.mix.inside(on)
   }
   releaseInputs(){
     this.keys.clear()
@@ -105,6 +119,11 @@ export class Shift {
   }
   setScene(){
     this.resetMedia()
+    this.mix.reset(true)
+    this.senses=null
+    this.previousMotor=this.s.a.motor
+    this.previousPlay=0
+    this.chain=null
     this.chooser=''
     this.zoomed=false;this.spin=0;this.answer=-1
     this.present=null
@@ -187,8 +206,8 @@ export class Shift {
     h.maxScale=[.86,1.4,2][p.quality]??1.4
     h.resize()
     document.body.classList.toggle('large',p.large)
-    this.mix.set(p.volume,p.rain)
-    this.mix.talk=p.voices
+    this.mix.set(p.volume,p.rain,p)
+    this.samplerLevel()
   }
   // The host has measured the player. Runs inside a frame, before the shop is placed around them.
   fitted(metres){
@@ -251,12 +270,16 @@ export class Shift {
     }
     this.quick=available(this).filter(Boolean)
     if(!this.panel)this.clipboard=false
+    this.soundRoom()
     this.sheet=this.panel?menu(this):null
     this.ui.render(this)
   }
   show(id,arg) {
     if(id==='ask')this.answer=-1
-    if(id==='menu')this.save()
+    if(id==='menu'){
+      this.save()
+      if(this.message&&!this.warning)this.hush()
+    }
     const old=this.panel
     if(!old||old.id!==id||old.arg!==arg)this.stack.push({id,arg,page:0,query:''})
     this.refresh()
@@ -302,8 +325,10 @@ export class Shift {
     if(this.tour)return false
     const {s}=this,{a}=s
     const was=a.phase,oldGuest=a.guest,prev=a.selected
-    const item=a.selected
+    const item=a.selected,status=s.stock[item]?.status
     const n=s.act(op,x,y)
+    // The final fraction of a short reel can run out before the first frame after REW.
+    if(n===N.WINDING)this.previousMotor=1
     const bad=!!warnings[n]
     if(!bad)this.handled(n,item>=0?item:x)
     this.mix.action(op,n,x)
@@ -338,6 +363,7 @@ export class Shift {
     }else if(a.phase!==was || n===N.ARRIVED || n===N.BEGUN || n===N.FILED || n===N.CORRECT || n===N.DOWN || n===N.WORLD || n===N.FOUND){
       this.goto('guide')
     }else this.refresh()
+    this.eva.react(n,op===A.CHOOSE?x:prev,status)
     return !bad
   }
   choose(id,force=false) {
@@ -382,6 +408,9 @@ export class Shift {
   }
   changedXR(active){
     this.releaseInputs()
+    this.eva.clear()
+    this.mix.hush()
+    this.mix.stopEffects()
     if(this.media)this.closeMedia()
     this.host.controls[12]=1
     this.clipboard=false

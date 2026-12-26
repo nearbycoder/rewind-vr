@@ -53,7 +53,7 @@ The same file holds what happens when something goes well: the paper stars, the 
 - `Room.lamps` in [game/motion.blood](../game/motion.blood) strikes the ceiling tubes row by row when the shop opens. The shader mirrors the same tubes in anything glossy, from their fixed grid in `tubes()` in [shaders.js](../vendor/blood-xr/host/gl/shaders.js). If you move the lights, move the grid.
 - Hands and held things rest on the counter and the office desk instead of passing through. `surface` in `clerk.blood` knows only those two tops.
 - `store_sense` reports what can be heard and felt: footsteps, door bells, landings, knocks, lights. [web/game/senses.js](../web/game/senses.js) turns it into sound and haptics. Counters only go up, so a slow frame loses nothing.
-- [web/engine/sound.js](../web/engine/sound.js) plays each cue from its place in the shop with a small room echo. Voices, footsteps and knocks are synthesized. A new machine needs a line in `spots`.
+- [web/engine/sound.js](../web/engine/sound.js) places equipment sounds in the shop with a small room echo. Customer voices, footsteps and knocks are synthesized. [Eva](../web/game/eva.js) pairs recorded lines with captions and [the radio](../web/engine/radio.js) lowers the music under speech. See the [sound library](sound.md) for cues and levels. A new machine needs a line in `spots`.
 
 ## Light, rain and dread
 
@@ -63,7 +63,7 @@ There is no shadow pass and no light map. `v_lamps` in [shaders.js](../vendor/bl
 - `street()` in the same shader draws the view through the wet window: drops, two lanes of cars, a stuttering sign.
 - [web/game/weather.js](../web/game/weather.js) flashes, then plays the thunder later. It is two soft pulses, never a strobe, and gentler when the system asks for reduced motion.
 - `Room.watch` in [game/haunting.blood](../game/haunting.blood) puts a figure in the shop on a horror shift only. It arrives out of view, leaves once it has been looked at, and never touches the ledger.
-- [web/engine/air.js](../web/engine/air.js) is the hum of the building, the muffled rain and the horror bed, all synthesized.
+- [web/engine/air.js](../web/engine/air.js) synthesizes the building hum and horror ambience and filters the recorded rain.
 
 ## Sharp covers
 

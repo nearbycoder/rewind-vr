@@ -12,11 +12,11 @@ const ARM=1
 export const scanner=[.352,1.128,-.306]
 const drawer=[.75,1.14,-.36]
 
-export async function clockIn(ctx,model='metaQuest3',query=''){
+export async function clockIn(ctx,model='metaQuest3',query='',press=0){
   const {page,visit,frames}=ctx
   await install(page,model)
   await visit(query)
-  await page.locator('#vr').click()
+  await page.locator('#vr').click({delay:press})
   await page.waitForFunction(()=>shift.host.xr?.session&&shift.host.signal[13]>0)
   await page.evaluate(LIST=>{
     const h=shift.host,x=h.x,bare=headset.primaryInputMode==='hand',size=(LIST+4)*6

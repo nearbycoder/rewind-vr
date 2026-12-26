@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import run from 'node:test'
 import { session } from './session.mjs'
+import { listen } from './audio.mjs'
+import { lines } from '../../web/game/eva.js'
 import { clockIn,caseOf,carry,squeeze,spot,push,serve,open,arrival,takeOut,mend,rewind,pack,walk,step,letGo,noMenus,reach,tapPC,grab,thing,fetchFar,scanner,patience } from './hands.mjs'
 import { Phase as P,Hand as H,Status as S,Spot as Z,Key as K,Item as I,Action as A,Incident as E } from '../../content/contract.js'
 import { game,visit } from '../play.mjs'
@@ -17,12 +19,21 @@ const wait=(page,fn,arg)=>page.waitForFunction(fn,arg,{timeout:9000*patience})
 
 for(const model of ['metaQuest3','android'])test('WebXR • '+model+' • a sale and a whole return by hand, then the same save on a flat screen',async t=>{
   const ctx=await session(t,small),{page,state,frames}=ctx
-  await clockIn(ctx,model)
+  await listen(page)
+  // A deliberate press must leave the greeting for the headset.
+  await clockIn(ctx,model,'',300)
   const [views,hz]=await page.evaluate(i=>[shift.host.x.input[i],shift.host.xr.session.frameRate],IN_VIEW_COUNT)
   assert.equal(views,2)
   assert.equal(hz,model==='metaQuest3'?90:undefined)
   assert.ok(Math.abs(await page.evaluate(()=>shift.host.signal[13])-1.57)<.01)
   assert.ok(Math.abs(await page.evaluate(()=>shift.host.seatLift)-(model==='android'?.4:0))<.01)
+  await wait(page,()=>shift.mix.radio.track?.source&&shift.host.controls[17])
+  assert.equal(await page.evaluate(()=>shift.eva.text),lines.nights)
+  await page.evaluate(()=>headset.updateVisibilityState('visible-blurred'))
+  await wait(page,()=>shift.mix.ctx.state==='suspended')
+  assert.equal(await page.evaluate(()=>shift.eva.text),'')
+  await page.evaluate(()=>headset.updateVisibilityState('visible'))
+  await wait(page,()=>shift.mix.ctx.state==='running'&&shift.mix.radio.track?.source)
 
   await serve(ctx)
   const bill=await state()
@@ -43,12 +54,18 @@ for(const model of ['metaQuest3','android'])test('WebXR • '+model+' • a sale
   assert.equal(await page.evaluate(id=>shift.s.stock[id].status,id),S.MISPLACED,'it waits in the bin until someone shelves it')
   assert.notEqual((await state()).phase,P.RETURN)
   await noMenus(ctx)
+  const log=await page.evaluate(()=>shopAudio.log())
+  assert.deepEqual(log.map(e=>e.id).filter(id=>['reader','unlatch','coast','brake','latch'].includes(id)),['reader','unlatch','coast','brake','latch'])
+  assert.ok(log.some(e=>e.id.startsWith('eva-')),'recorded clerk in the headset')
+  assert.ok(await page.evaluate(()=>shopAudio.peak>.01&&shopAudio.peak<1))
 
   await page.evaluate(()=>shift.host.exit())
   await wait(page,()=>!shift.host.xr)
   await frames()
   assert.equal((await state()).cash,bill.cash)
   assert.ok(await page.locator('#hud').isVisible())
+  assert.equal(await page.evaluate(()=>shopAudio.contexts),1)
+  assert.equal((await page.evaluate(()=>shopAudio.log())).filter(e=>e.id==='rain'&&!e.ended).length,1)
   assert.equal(await page.evaluate(()=>shift.host.canvas.getContext('webgl2').getError()),0)
 })
 

@@ -4,7 +4,7 @@ import { label,notepad,speech } from './clerk.js'
 import { lesson } from './lessons.js'
 import { people } from '../../content/people.js'
 
-const BUBBLE=18,NOTEPAD=19,CAPTION=20,LABELS=21,TIP=22
+const BUBBLE=18,NOTEPAD=19,CAPTION=20,LABELS=21,TIP=22,ASIDE=32
 // The same shares of the page as ROW_TOP and ROW_H in game/workplace.blood.
 const top=.22,tall=.125
 
@@ -40,6 +40,7 @@ export class Notes {
     this.labels()
     const said=this.said=speech(g)
     if(said&&this.fresh(BUBBLE,said))this.bubble(said)
+    if(g.eva.text&&this.fresh(ASIDE,g.eva.text))this.aside(g.eva.text)
     const page=notepad(g)
     g.pad=page
     if(this.fresh(NOTEPAD,[page.head,page.sub,page.rows.map(r=>[r.text,r.done,Boolean(r.run)])]))this.page(page)
@@ -81,6 +82,20 @@ export class Notes {
     c.fillText(text,512,y+(sub?100:97),920)
     if(sub){c.fillStyle='#5b3208';c.font='600 54px "Barlow Condensed",sans-serif';c.fillText(sub,512,y+164,920)}
     this.put(TIP)
+  }
+  aside(text){
+    const c=this.c[ASIDE]??=canvas(1024,256).getContext('2d',{alpha:true})
+    c.clearRect(0,0,1024,256)
+    c.font='700 68px "Barlow Condensed",sans-serif'
+    c.textAlign='center'
+    const words='Eva · '+text
+    const body=c.measureText(words).width<=940?[words]:words.split(/(?<=\.) /)
+    const h=body.length*76+32,y=(256-h)/2
+    c.fillStyle='#0b1230f5'
+    c.beginPath();c.roundRect(10,y,1004,h,28);c.fill()
+    c.fillStyle='#76f7d9'
+    body.forEach((line,i)=>c.fillText(line,512,y+78+i*76,945))
+    this.put(ASIDE)
   }
   bubble({name,text}){
     const c=this.c[BUBBLE]
