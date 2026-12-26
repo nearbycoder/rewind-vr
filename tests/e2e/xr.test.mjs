@@ -367,7 +367,12 @@ test('WebXR • recommendation clues use the cases and score, even when Nico is 
     assert.deepEqual(cases,choices,'only the three current cases are on the counter, in order')
   }
   await arrival(ctx)
-  await page.evaluate(()=>{shift.s.start(shift.s.campaign,{seed:1});shift.setScene()})
+  await page.evaluate(()=>{
+    shift.s.start(shift.s.campaign,{seed:1})
+    shift.setScene()
+    // A new shift can need another page of memory between headset frames.
+    shift.host.x.e.memory.grow(1)
+  })
   await ctx.frames(3)
   await arrival(ctx)
   await checkCases()

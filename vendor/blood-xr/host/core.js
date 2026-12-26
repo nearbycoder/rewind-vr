@@ -178,6 +178,9 @@ export class Experience {
     s.indices = new Uint32Array(this.buffer, s.indicesAt, s.indexRoom);
   }
 
+  /** REWIND: store exports can grow memory outside frame(), before the host writes the next pose. */
+  refreshViews() { this.#view(); }
+
   /** Steps the experience. Fill `this.input` first; read `out`, `inst`, `draws`, `env` after. */
   frame() {
     const { at, size } = this;

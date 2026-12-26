@@ -16,6 +16,21 @@ test('all rule sets initialize and round-trip via the real wasm ABI',()=>{
     assert.equal(s.act(A.PICK,2000000000),N.NO_ITEM)
   }
 })
+test('a restart or restore can grow memory without detaching the next frame’s input and draw buffers',()=>{
+  const s=game(),{x}=s
+  for(const action of ['restart','restore']){
+    const save=s.save()
+    x.e.memory.grow(1)
+    if(action==='restart')s.start(s.campaign,{seed:42})
+    else assert.ok(s.restore(save))
+    for(const key of ['input','out','inst','draws','env']){
+      assert.equal(x[key].buffer===x.e.memory.buffer,true,action+' refreshes '+key)
+      assert.equal(x[key].length,x.size[key])
+    }
+    assert.deepEqual(s.save(),save)
+  }
+})
+
 test('a key on the VCR or DVD player cannot start or eject a cartridge',()=>{
   const s=game('career',3),opened=[]
   for(const op of [A.PICK,A.OPEN_CASE,A.REMOVE])s.act(op,6)

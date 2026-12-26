@@ -7,3 +7,5 @@ The game uses the published Blood frame ABI, instanced geometry, interactions, f
 The shared Blood XR arm-swing fix is applied on top of this snapshot in [swing.blood](engine/interact/swing.blood) (Git blob `cdf3883083052fc33e31e9c06ff96bb6fb601fc9`) and [swing_tests.blood](engine/interact/swing_tests.blood) (`f7b6ce7549bfbd32196547195e80c05eaf300b5f`). The shop keeps arm-swing running off. Run `blood test vendor/blood-xr/engine/interact` and repeat with `--seeds 128` to check the recognizer.
 
 The local controller tracking fix in [tracker.blood](engine/input/tracker.blood) accepts either a grip or an aim pose. If both go missing, the stick goes neutral, an existing hold gets the usual 350 ms of grace and new presses wait for release. The raw WebXR frame stays unchanged. Run `blood test vendor/blood-xr/engine/input` for the [tracker tests](engine/input/tracker_tests.blood). The shop also exercises pose loss through an emulated Quest in `npm run test:e2e`.
+
+The REWIND extension in [core.js](host/core.js) exposes `refreshViews()` so the host can rebind the engine’s shared buffers when a store export grows WebAssembly memory between frames.

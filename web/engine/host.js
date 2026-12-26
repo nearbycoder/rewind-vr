@@ -112,6 +112,7 @@ export class Host {
   }
   async exit() { await this.xr?.end() }
   flatMode() {
+    this.x.refreshViews()
     this.xrInput?.clear(this.x.input)
     this.xr=null; this.xrInput=null; this.quality=null
     this.view.changedXR?.(false)
@@ -131,6 +132,7 @@ export class Host {
       this.time+=dt
       this.frames++
       this.stats.frameMs+=((dt*1000)-this.stats.frameMs)*.05
+      x.refreshViews()
       if(this.inputs.buffer!==x.e.memory.buffer)this.inputs=new Float32Array(x.e.memory.buffer,this.bridge,32)
       let pose=xr?frame.getViewerPose(xr.space):null
       if(xr&&!pose)return

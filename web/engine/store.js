@@ -76,6 +76,8 @@ export class Store {
     if (rev === this.revision && !force) return false
     const n = x.e.store_read(x.h,this.addr,this.length+4)
     if (n !== this.length) throw Error('Unexpected store snapshot length')
+    // A shift can be replaced from the headset menu before this frame is drawn.
+    x.refreshViews()
     const data = this.buffer(4)
     if (data[0] !== schemaVersion) throw Error('Update both the web app and the game together.')
     readObject(fields.Ledger,data,2,this.a)
