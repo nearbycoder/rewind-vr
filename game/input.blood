@@ -276,9 +276,11 @@ fn Game.point(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
                 g.held = 0
             }
         } else if edge==0 {
+            // A fresh mouse press can follow the last one before the tracker saw its release.
+            let pressed = act.grab.down || (flat && g.controls[23] > 0.5 && act.select.held)
             let own = h.kind == Z_SHELF && g.store.valid(h.arg) && g.store.stock[h.arg.to_u64()].status==S_SHELF
             let movable = h.kind==Z_CASE || h.kind==Z_BOX || h.kind==Z_TAPE || own
-            if act.grab.down && movable && g.held==0 && a.phase<P_CLOSED && a.scanned==0 {
+            if pressed && movable && g.held==0 && a.phase<P_CLOSED && a.scanned==0 {
                 g.held = if h.kind==Z_TAPE { 2 } else { 1 }
                 g.carrier = i
                 g.start_kind = h.kind
@@ -287,7 +289,7 @@ fn Game.point(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
                 g.palm = if flat { bxr.input.Pose { pos: q.start.add(q.dir.scale(0.54)), rot: f.head.rot } }
                     else { act.grip.compose(at(0.0,0.066,-0.051,0.0,0.74)) }
                 change = 5
-            } else if act.select.down || act.grab.down || (poke && !movable) { change = 1 }
+            } else if act.select.down || pressed || (poke && !movable) { change = 1 }
         }
         if change!=0 || (edge==0 && (i==order || target.kind==Z_NOTHING)) {
             target = h

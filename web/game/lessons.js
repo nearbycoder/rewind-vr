@@ -33,7 +33,11 @@ const steps={
   26:()=>['Hold up the card','Check the photo first'],
   27:()=>['Too young. Hand the card back'],
   28:(g,s)=>['Hold it up and look it over'],
-  29:(g,s)=>['Rewound! Take the '+thing(s)+' out']
+  29:(g,s)=>['Rewound! Take the '+thing(s)+' out'],
+  30:(g,s)=>{
+    const m=s.catalog[s.a.selected]
+    return ['Slide it into this gap',m?m.genre+' • '+m.title[0].toUpperCase():'']
+  }
 }
 const thing=s=>({[F.VHS]:'tape',[F.GAME]:'cartridge',[F.DVD]:'disc'})[s.stock[s.a.selected]?.format]??'tape'
 

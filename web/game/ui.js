@@ -33,6 +33,11 @@ export class UI {
     this.over=false
     this.hiddenHUD=false
     this.mouse={x:0,y:0}
+    // Two quick clicks can land on consecutive frames with no intervening frame at rest.
+    // Touch has its own two-finger gesture delay in the flat controls.
+    by('scene').addEventListener('pointerdown',e=>{
+      if(e.isPrimary&&e.pointerType!=='touch'&&e.button===0)g.host.controls[23]=1
+    })
     by('scene').addEventListener('pointermove',e=>{this.mouse={x:e.clientX,y:e.clientY};this.over=e.pointerType==='mouse'})
     by('scene').addEventListener('pointerleave',()=>{this.over=false})
     by('scene').addEventListener('focus',()=>{this.lastFocus=null})
@@ -222,6 +227,7 @@ export class UI {
     this.hotkeys=list
     const root=by('shortcuts')
     if(same(root,list))return
+    const focused=root.contains(document.activeElement)
     root.replaceChildren()
     root.classList.toggle('has-boxes',list.some(c=>c.kind==='jacket'))
     list.forEach((item,i)=>{
@@ -238,6 +244,7 @@ export class UI {
       b.onclick=()=>this.g.use(this.hotkeys[i])
       root.append(b)
     })
+    if(focused)(root.querySelector('.main')??root.firstElementChild??by('scene')).focus({preventScroll:true})
   }
   drawSheet(g){
     const open=this.wasDialog!==g.panel

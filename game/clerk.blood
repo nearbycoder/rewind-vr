@@ -39,6 +39,7 @@ struct Thing {
     slow: f32 = 0.0
     role: i32 = 0
     slot: i32 = -1
+    handed: bool = false
 }
 
 /// The best thing for one hand to take or press this frame.
@@ -291,6 +292,11 @@ fn Clerk.supply(mut c: Clerk, s: Store, mut r: Room, ctl: [f32]) {
             if s.valid(id) && c.find(id) < 0 { c.offer(c.put(id,choice_pose(j,level),ROLE_PICK),0.45+j.to_f32()*0.13) }
         }
         if a.phase == P_RETURN && c.here && c.find(a.return_id) < 0 { c.offer(c.put(a.return_id,mat_pose(level),ROLE_RETURN),0.5) }
+        // Payment clears the selection. Re-entering XR between the till and the handoff
+        // still needs the customer's copy, including when loyalty paid the whole bill.
+        if c.here && ctl[18] < 0.5 && s.handoff() && c.find(a.last_title) < 0 {
+            let _ = c.put(a.last_title,mat_pose(level),ROLE_SOLD)
+        }
         if (a.phase != P_RETURN || c.here) && s.valid(a.selected) && c.find(a.selected) < 0 { let _ = c.put(a.selected,mat_pose(level),ROLE_LOOSE) }
         for i in 0..s.stock.len() {
             let state = s.stock[i].status
@@ -459,6 +465,7 @@ fn Clerk.feel(c: Clerk, w: bxr.World, s: Store, r: Room, act: bxr.interact.Actor
     for k in 0..THINGS {
         let t = c.things[k]
         if t.id < 0 || t.hand == i.to_i32() || t.fly > 0.0 { continue }
+        if t.handed { continue }
         let far = if t.hand >= 0 { 0.0 } else { range }
         if k == I_TAPE.to_u64() {
             // A tape is out of reach inside a shut case or a running deck.
@@ -736,7 +743,7 @@ fn Clerk.let_go(mut c: Clerk, i: u64, act: bxr.interact.Actor, s: Store, r: Room
     if k < CASES {
         c.put_at = p
         let was = c.from[i]
-        if c.since[i] < TAP && (t.fly > 0.0 || p.distance(was.pose.pos) < 0.035) {
+        if t.role != ROLE_SOLD && c.since[i] < TAP && (t.fly > 0.0 || p.distance(was.pose.pos) < 0.035) {
             c.things[k] = was
             c.things[k].hand = -1
             c.tell(D_LID,t.id,0,i)
@@ -744,7 +751,15 @@ fn Clerk.let_go(mut c: Clerk, i: u64, act: bxr.interact.Actor, s: Store, r: Room
         }
         // Handed across, or slid at least as far as the customer can reach.
         let slid = p.x.abs() < 0.5 && p.y > 0.9 && (p.z < (if assist { -0.5 } else { -0.6 }) || (p.z < -0.3 && act.linear_vel.z < -0.5))
-        if t.role == ROLE_SOLD && (over_counter(p) || slid) { c.things[k].pinned = true; c.things[k].home = at(-0.085,1.12,-1.16,PI); c.tell(D_GIVE,t.id,0,i); return }
+        if t.role == ROLE_SOLD {
+            if over_counter(p) || slid {
+                c.things[k].handed = true
+                c.things[k].pinned = true
+                c.things[k].home = at(-0.085,1.12+level,-1.16,PI)
+                c.tell(D_GIVE,t.id,0,i)
+            }
+            return
+        }
         let state = s.stock[t.id.to_u64()].status
         let bin = bin_pose().pos
         if (state == S_BIN || state == S_MISPLACED) && (p.x-bin.x).abs() < 0.36 && (p.z-bin.z).abs() < 0.42 && p.y > 0.95 && p.y < 1.75 {
@@ -787,7 +802,8 @@ fn Clerk.let_go(mut c: Clerk, i: u64, act: bxr.interact.Actor, s: Store, r: Room
             c.things[k].home = r.zones[best.to_u64()].where
             c.things[k].pinned = true
             c.things[k].fly = 0.16
-            if state == S_SHELF { c.things[k].role = ROLE_BIN; c.tell(D_PUT_BACK,t.id,1,i) }
+            c.things[k].role = ROLE_BIN
+            if state == S_SHELF { c.tell(D_PUT_BACK,t.id,1,i) }
             else { c.tell(D_SHELVE,t.id,1,i) }
             return
         }

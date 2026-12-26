@@ -23,9 +23,21 @@ test "checkout requires both scans and moves a real case to the loan ledger" {
     assert s.command(A_CARD,0,0) == N_MEMBER
     assert s.command(A_CHARGE,0,0) == N_PAID
     assert s.a.cash == 13099 && s.stock[4].status == S_RENTED
+    assert s.handoff()
     assert s.command(A_CHARGE,0,0) == N_CANT_NOW
     assert s.command(A_NEXT,0,0) == N_ARRIVED
     assert s.a.phase == P_RETURN
+    assert !s.handoff()
+}
+
+test "a loyalty rental still has a case to hand over" {
+    let s = shop_for_test(M_CAREER)
+    s.a.upgrades = 1i32 << U_LOYALTY
+    s.members[1].points = 4
+    assert s.command(A_CHOOSE,4,0) == N_SCANNED
+    assert s.command(A_CARD,0,0) == N_MEMBER
+    assert s.command(A_CHARGE,0,0) == N_PAID
+    assert s.a.last_total == 0 && s.handoff()
 }
 
 test "the rewind motor cannot conceal damage or keep turning after eject" {
@@ -69,6 +81,7 @@ test "guest age checks are authoritative" {
     assert s.command(A_CHOOSE,3,0) == N_UNDERAGE
     assert s.command(A_DENY,0,0) == N_REFUSED
     assert s.stock[3].status == S_SHELF
+    assert !s.handoff()
 }
 
 test "a horror action cannot affect a normal shop" (seed: u64) {

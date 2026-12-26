@@ -75,6 +75,46 @@ test('WebXR • walking out to the aisles, a title is put back, fetched and rung
   await noMenus(ctx)
 })
 
+test('WebXR • a paid case survives a reload and can be handed over exactly once',async t=>{
+  const ctx=await session(t,small),{page,visit,click,state}=ctx
+  await visit()
+  for(const label of ['My Dad Is a Robot','Scan case','Join & scan card','Charge $2.99'])await click(label)
+  const paid=await state()
+  await clockIn(ctx)
+  await arrival(ctx)
+  await wait(page,()=>shift.host.sense[40]===7)
+  const {index}=await caseOf(ctx,paid.last_title)
+  await grab(ctx,'right',index)
+  await carry(ctx,'right',index,[-.06,1.15,-.78],{within:.03})
+  await letGo(ctx,'right')
+  await wait(page,p=>shift.s.a.phase===p,P.RETURN)
+  const next=await state()
+  assert.equal(next.tonight,1)
+  assert.equal(next.cash,paid.cash)
+  assert.equal(await page.evaluate(id=>shift.s.stock[id].rents,paid.last_title),1)
+  await noMenus(ctx)
+})
+
+test('WebXR • a misplaced case leads the clerk to its gap, then leaves the bin for good',async t=>{
+  const ctx=await session(t,small),{page,state}=ctx
+  await clockIn(ctx,'metaQuest3','mode=asmr')
+  const id=5,box=(await caseOf(ctx,id)).index,gap=await spot(ctx,Z.SHELF,id)
+  assert.equal(await page.evaluate(id=>shift.s.stock[id].status,id),S.MISPLACED)
+  await step(ctx,-1.5)
+  await grab(ctx,'left',box)
+  await carry(ctx,'left',box,[-1.52,1.25,-.31])
+  await wait(page,()=>shift.host.sense[40]===30)
+  await page.evaluate(()=>{arms.targets.left=null})
+  await walk(ctx,[-2.9,.2],[-2.9,-2.5],[gap[0],gap[2]+.62])
+  await carry(ctx,'left',box,gap,{within:.04})
+  await letGo(ctx,'left')
+  await wait(page,id=>arms.things().slice(0,10).every(t=>t.id!==id),id)
+  assert.equal(await page.evaluate(id=>shift.s.stock[id].status,id),S.SHELF)
+  assert.equal((await state()).sorted,1)
+  assert.equal((await state()).selected,-1)
+  await noMenus(ctx)
+})
+
 test('WebXR • the office PC, clipboard, bell, sign and arcade cabinet are things you touch',async t=>{
   const ctx=await session(t,small),{page,state,frames}=ctx
   await clockIn(ctx)

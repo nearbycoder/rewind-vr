@@ -40,6 +40,14 @@ fn Ledger.extras(a: Ledger) -> i32 {
     total
 }
 
+/// A zero total can mean either a free rental or a refusal. Only a rental has a case to give.
+fn Store.handoff(s: Store) -> bool {
+    let a = s.a
+    if a.phase != P_RECEIPT || a.last_grade <= 0 || !s.valid(a.last_title) { return false }
+    let t = s.stock[a.last_title.to_u64()]
+    t.status == S_RENTED && t.borrower == a.last_guest
+}
+
 fn Store.receipt(mut s: Store, grade: i32, total: i32) {
     s.a.last_guest = s.a.guest
     s.a.last_title = s.a.target

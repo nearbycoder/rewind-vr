@@ -5,7 +5,7 @@ import { stories } from '../../content/stories.js'
 
 export const cash = cents => (cents<0?'−':'')+'$'+(Math.abs(cents)/100).toFixed(2)
 export const format = ['VHS','Game','DVD']
-export const condition = ['In stock','On shelf','Out on loan','Return bin','Out of order','Missing','Stolen']
+export const condition = ['In stock','On shelf','Out on loan','Return bin','Misplaced','Missing','Stolen']
 export const clock = ticks => Math.floor(Math.max(0,ticks)/600)+':'+String(Math.floor(Math.max(0,ticks)/10)%60).padStart(2,'0')
 export const code = id => 'BK '+String(id+1).padStart(4,'0')
 export const short = item => item.title.replace(': Maximum Security','').replace(': The Final Countdown','')

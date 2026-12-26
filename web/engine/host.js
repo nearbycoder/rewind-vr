@@ -161,7 +161,7 @@ export class Host {
       this.view.before?.(this,dt)
       this.inputs.set(this.controls)
       x.e.store_controls(x.h,this.bridge,32)
-      this.controls[3]=this.controls[4]=this.controls[12]=0
+      this.controls[3]=this.controls[4]=this.controls[12]=this.controls[23]=0
       x.frame()
       x.e.store_signal(x.h,this.bridge,24)
       if(this.inputs.buffer!==x.e.memory.buffer)this.inputs=new Float32Array(x.e.memory.buffer,this.bridge,32)

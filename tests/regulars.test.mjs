@@ -64,7 +64,7 @@ test('being sent home without an R tape still counts as a visit',()=>{
 
 test('the new clerk’s guide has words for each step and remembers what has been learned',()=>{
   const s=game()
-  for(const bare of [false,true])for(let code=1;code<=29;code++){
+  for(const bare of [false,true])for(let code=1;code<=30;code++){
     const g={s,bare,settings:{learned:0,reach:2},host:{sense:Object.assign(new Float32Array(48),{40:code})}},words=lesson(g)
     if(code===24){assert.equal(words,null);continue}
     assert.ok(words[0].length>5&&words[0].length<=34,code+' '+words[0])

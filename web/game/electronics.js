@@ -47,7 +47,8 @@ function terminal(c,s,time) {
     fill(c,18,53,442,2,green)
     line(a.phase>=P.CLOSED?'STORE CLOSED':a.guest<0?'CLERK PASS':people[a.guest].name.toUpperCase()+(a.card?'    [MEMBER]':'    [GUEST]'),98,cream,36)
     line(id>=0?code(id)+'   '+s.catalog[id].title.toUpperCase():'SCAN A RENTAL',144)
-    line(a.phase===P.RETURN?'RETURN IN PROGRESS':paid?'TRANSACTION CLOSED':a.scanned?'BARCODE ACCEPTED':a.guest===0&&!a.verified?'CHECK PHOTO ID':'READY FOR INPUT',185,green,29)
+    line(a.phase===P.RETURN?'RETURN IN PROGRESS':paid?'TRANSACTION CLOSED':a.guest===0&&!a.verified?'CHECK PHOTO ID':
+      a.scanned?(a.card?'READY FOR PAYMENT':'SCAN MEMBER CARD'):a.card?'CARD OK • SCAN CASE':'READY FOR INPUT',185,green,29)
     fill(c,18,213,442,2,'#41747a')
     c.textAlign='right'
     text(c,cash(paid?a.last_total:(a.scanned?s.total:a.due+s.extras)),457,280,62,gold,230)

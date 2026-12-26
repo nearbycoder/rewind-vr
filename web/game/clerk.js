@@ -120,6 +120,7 @@ export function perform(g,sig){
     case D.TICK:g.mix.play('click',.16);pulse(.3,9);break
     case D.TAKE:
       g.mix.play('pickup',.8);pulse(.42,24)
+      if(a.phase===P.RECEIPT&&a.last_title===x&&a.last_grade)break
       if(a.mode===M.NIGHTMARE&&a.special<0&&a.selected<0&&a.spooky===1){found(g);break}
       if(y)learned(g,WALK)
       take(g,x)
@@ -252,9 +253,10 @@ export function notepad(g){
   }else if(a.mode===M.ARCADE){head='Free play';sub='Four games, two cabinets';rows.push(row('Grab a stick to start'),row('Press the buttons to act'),row('Step away to quit'))}
   else if(a.phase===P.RECEIPT){
     head=a.last_grade?'Paid • '+cash(a.last_total):'Missed that one'
-    const given=!a.last_grade||g.gone===a.served+a.missed||!a.last_total
+    const given=g.gone===a.served+a.missed||Boolean(g.after)
     sub=Math.max(0,a.quota-a.tonight)+' more tonight'
-    if(a.last_grade&&a.last_total)rows.push(row('Tear off the receipt'),row('Hand '+who+' the case',given))
+    if(a.last_grade&&a.last_total)rows.push(row('Tear off the receipt'))
+    if(a.last_grade&&s.stock[a.last_title]?.status===S.RENTED)rows.push(row('Hand '+who+' the case',given))
     if(full(a))rows.push(row('Flip the sign to CLOSED'),row('Or ring the bell to stay open'))
     else rows.push(row('Ring the bell for the next one'))
   }else if(a.incident===E.COINS&&!a.resolved&&a.due>0&&a.phase===P.APPROVED){

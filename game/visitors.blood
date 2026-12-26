@@ -297,7 +297,7 @@ fn Visitors.step(mut c: Visitors, mut w: bxr.World, mut cast: Cast, s: Store, f:
     }
     let fresh = c.visit == -2
     let visit = if customer < 0 { -1i32 } else { a.day*997+a.tonight-(if a.phase == P_RECEIPT { 1 } else { 0 }) }
-    if customer >= 0 && a.phase == P_RECEIPT { c.bought = if a.last_grade > 0 && a.last_total > 0 { a.last_title } else { -1 } }
+    if customer >= 0 && a.phase == P_RECEIPT { c.bought = if s.handoff() { a.last_title } else { -1 } }
     if visit != c.visit || (customer >= 0 && c.people[GUEST].who != customer) {
         let empty = c.visit < 0
         if !fresh && !haunted { c.leave(c.bought) }

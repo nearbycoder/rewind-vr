@@ -15,7 +15,7 @@ struct Step {
 
 fn Clerk.holds(c: Clerk, k: u64) -> bool { c.things[k].id >= 0 && c.things[k].hand >= 0 }
 
-fn Clerk.lesson(c: Clerk, s: Store, r: Room, ctl: [f32]) -> Step {
+fn Clerk.lesson(c: Clerk, s: Store, r: Room, ctl: [f32], head: math.Vec3) -> Step {
     let a = s.a
     let level = r.level
     if a.realm != 0 || a.power == 0 || a.mode == M_NIGHTMARE || a.mode == M_ARCADE || a.phase == P_FINISHED { return Step {} }
@@ -24,7 +24,7 @@ fn Clerk.lesson(c: Clerk, s: Store, r: Room, ctl: [f32]) -> Step {
     if a.phase == P_RECEIPT {
         for i in 0..CASES {
             let t = c.things[i]
-            if t.id < 0 || t.role != ROLE_SOLD || t.pinned && t.pose.pos.z < -0.95 { continue }
+            if t.id < 0 || t.role != ROLE_SOLD || t.handed { continue }
             if t.hand >= 0 { return Step { code: 8, at: v(-0.085,1.12+level,-0.86) } }
             return Step { code: 7, at: t.pose.pos.add(v(0.0,0.12,0.0)) }
         }
@@ -34,7 +34,7 @@ fn Clerk.lesson(c: Clerk, s: Store, r: Room, ctl: [f32]) -> Step {
     }
     if !c.here && a.mode != M_ASMR { return Step {} }
     let service = s.valid(a.selected) && a.scanned == 0 && (a.hand != H_CLOSED || s.stock[a.selected.to_u64()].status != S_SHELF)
-    if a.phase == P_RETURN || service { return c.mending(s,r) }
+    if a.phase == P_RETURN || service { return c.mending(s,r,head) }
     if a.guest < 0 || a.target < 0 { return Step {} }
     let card = c.things[I_CARD.to_u64()]
     let above = v(0.0,0.05,0.0)
@@ -54,7 +54,7 @@ fn Clerk.lesson(c: Clerk, s: Store, r: Room, ctl: [f32]) -> Step {
         for n in 0..r.zones.len() {
             let z = r.zones[n]
             if z.kind != Z_SHELF || n == r.dino_zone || !c.wanted(z.value,s,ctl) { continue }
-            let d = z.where.pos.distance(v(0.0,1.4,0.0))
+            let d = z.where.pos.distance(head)
             if d < near { near = d; best = Step { code: 25, at: z.where.pos.add(v(0.0,0.2,0.0)) } }
         }
         return best
@@ -70,7 +70,7 @@ fn Clerk.lesson(c: Clerk, s: Store, r: Room, ctl: [f32]) -> Step {
 }
 
 /// The steps of looking after a tape.
-fn Clerk.mending(c: Clerk, s: Store, r: Room) -> Step {
+fn Clerk.mending(c: Clerk, s: Store, r: Room, head: math.Vec3) -> Step {
     let a = s.a
     let level = r.level
     if !s.valid(a.selected) || a.wrong_case != 0 { return Step {} }
@@ -83,8 +83,20 @@ fn Clerk.mending(c: Clerk, s: Store, r: Room) -> Step {
     let lid = box.pose.pos.add(v(0.0,0.16,0.0))
     let reel = tape.pose.pos.add(v(0.0,0.09,0.0))
     if a.hand == H_CLOSED {
+        // A serviced case from the bin goes straight to its gap. Never send it back to the bin.
+        if t.status == S_MISPLACED && t.ready() {
+            if box.hand < 0 { return Step { code: 20, at: lid } }
+            let best = Step {}
+            let near = 99.0f32
+            for j in r.jackets {
+                if j.id != a.selected { continue }
+                let pos = r.zones[j.zone].where.pos
+                let d = pos.distance(head)
+                if d < near { near = d; best = Step { code: 30, at: pos.add(v(0.0,0.16,0.0)) } }
+            }
+            return best
+        }
         if ready && box.hand >= 0 { return Step { code: 21, at: bin_pose().pos.add(v(0.0,0.42+level,0.0)) } }
-        if a.checked == 0 && t.status == S_MISPLACED { return Step {} }
         if box.hand < 0 { return Step { code: if ready { 20 } else { 9 }, at: lid } }
         return Step { code: 10, at: lid, held: true }
     }
@@ -116,7 +128,7 @@ fn topic(code: i32) -> i32 {
 
 /// Draws the arrow and the words over it.
 fn Clerk.teach(mut c: Clerk, mut w: bxr.World, s: Store, r: Room, f: bxr.input.Frame, ctl: [f32]) {
-    let now = c.lesson(s,r,ctl)
+    let now = c.lesson(s,r,ctl,f.head.pos)
     if now.code != c.step.code { c.idle = 0.0 } else { c.idle += std.f32.min(f.dt,0.1) }
     let moved = now.code != c.step.code
     c.step = now

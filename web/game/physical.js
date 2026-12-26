@@ -17,6 +17,29 @@ const labels={
   [Z.POWER]:'Circuit breaker',[Z.AISLE]:'Browse this section',[Z.STAIR]:'Screening room',
   [Z.EXIT]:'Close for the night',[Z.TAPE]:'Inspect media',[Z.BOX]:'Open case'
 }
+// The words at the cursor and the click must agree, even as the second scan comes due.
+function counter(s,spot){
+  const {a}=s
+  const till=spot===Z.REGISTER||spot===Z.DRAWER
+  if(a.phase===P.RECEIPT)return till?['Next customer',A.NEXT]:['View receipt','receipt']
+  if(a.phase===P.RETURN||a.selected>=0&&(a.hand!==H.CLOSED||s.stock[a.selected].status!==S.SHELF)){
+    if(spot===Z.SCANNER&&a.wrong_case&&a.hand===H.OUTSIDE)return ['Match barcode','incident']
+    return ['Finish servicing case','guide']
+  }
+  if(a.guest<0||a.mode===M.NIGHTMARE)return ['At the counter','guide']
+  if(a.mode===M.CHALLENGE&&a.selected<0)return ['Choose a title','guide']
+  if(a.verified&&s.rated)return ['Check age restriction','guide']
+  if(till){
+    if(a.scanned&&a.card)return ['Collect '+cash(s.total),A.CHARGE]
+    return [a.scanned?'Review bill · Card required':'Review bill','bill']
+  }
+  if(spot===Z.SCANNER&&a.selected>=0&&!a.scanned)return ['Scan '+s.catalog[a.selected].title,A.SCAN]
+  if(a.mode===M.CHALLENGE)return ['Choose a title','guide']
+  if(a.guest===0&&!a.verified)return ['Check photo ID',A.VERIFY]
+  if(a.card)return [a.scanned?'Review bill':'Card scanned · Pick a case',a.scanned?'bill':'guide']
+  return [s.members[a.guest].active?'Scan member card':'Join & scan card',A.CARD]
+}
+const atTill=spot=>spot===Z.SCANNER||spot===Z.REGISTER||spot===Z.DRAWER||spot===Z.CARD
 export const tag=(g,spot,arg)=>{
   const {s}=g,{a}=s,m=s.catalog[arg]
   if(a.realm)return spot===Z.CLUE?cursed[a.spooky].choices[arg]:''
@@ -25,10 +48,10 @@ export const tag=(g,spot,arg)=>{
     return m.title+' · '+(spot===Z.SHELF_SLOT?'Shelf slot':s.stock[arg].status===S.ABSENT?'Order':m.genre+' · '+m.rating)
   }
   if(spot===Z.TAPE && a.hand===H.OPEN)return 'Lift out '+format[s.stock[a.selected].format]
+  if(spot===Z.BOX && a.scanned)return 'Review bill'
   if(spot===Z.BOX && a.hand!==H.CLOSED)return a.hand===H.OPEN?'Close case':'Return to case'
   if(spot===Z.CUSTOMER && a.phase===P.RECEIPT)return 'Next customer'
-  if(spot===Z.SCANNER && a.selected<0)return 'Scan membership'
-  if(spot===Z.REGISTER && a.scanned && a.card)return 'Collect '+cash(s.total)
+  if(atTill(spot)&&!g.tour)return a.phase>=P.CLOSED?'Shift report':counter(s,spot)[0]
   if(spot===Z.KEEPSAKE){const {text,sub}=keepsake(s,arg);return text+' · '+sub}
   if(spot===Z.DISPLAY)return arg?'Staff picks':'Promo stand'
   return labels[spot]??''
@@ -67,6 +90,13 @@ export function physical(g,spot,arg,edge) {
     return
   }
   if(edge!==1)return
+  if(atTill(spot)){
+    const [,op]=counter(s,spot)
+    if(op==='guide')g.show(op)
+    else if(typeof op==='string')view(op)
+    else act(op)
+    return
+  }
   switch(spot) {
     case Z.CUSTOMER:
       if(a.mode===M.NIGHTMARE)view('journal')
@@ -84,15 +114,11 @@ export function physical(g,spot,arg,edge) {
       else g.goto('title',arg)
       break
     case Z.AISLE:g.goto('stock',arg===7?{section:1}:arg===8?{section:3}:{genre:aisle[arg]});break
-    case Z.BOX:act(a.hand===H.OPEN?A.CLOSE_CASE:a.hand===H.OUTSIDE?A.PACK:A.OPEN_CASE);break
-    case Z.TAPE:act(a.hand===H.OPEN?A.REMOVE:A.INSPECT);break
-    case Z.CARD:act(A.CARD);break
-    case Z.REGISTER:case Z.DRAWER:
-      if(a.phase===P.RECEIPT)act(A.NEXT)
-      else if(a.scanned)act(A.CHARGE)
-      else view('bill')
+    case Z.BOX:
+      if(a.scanned)view('bill')
+      else act(a.hand===H.OPEN?A.CLOSE_CASE:a.hand===H.OUTSIDE?A.PACK:A.OPEN_CASE)
       break
-    case Z.SCANNER:act(a.selected<0||a.scanned?A.CARD:A.SCAN);break
+    case Z.TAPE:act(a.hand===H.OPEN?A.REMOVE:A.INSPECT);break
     case Z.RECEIPT:if(a.phase===P.RECEIPT)act(A.NEXT);else view('receipt');break
     case Z.RETURN:view('shelves');break
     case Z.KIT:if(t&&a.hand===H.OUTSIDE)act(a.checked?A.REPAIR:A.INSPECT,t.damage);else view('case');break
