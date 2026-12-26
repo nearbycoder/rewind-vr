@@ -171,7 +171,40 @@ test('WebXR • the office PC, clipboard, bell, sign and arcade cabinet are thin
   assert.ok(night.steps>8,'and somebody walked to the counter')
 })
 
-for(const model of ['metaQuest3','android'])test('WebXR • '+model+' • an inserted cartridge takes game input and the console keys work',async t=>{
+test('WebXR • the shop fits tall, short and seated clerks, and arms can be lengthened',async t=>{
+  const ctx=await session(t,small),{page,frames}=ctx
+  await clockIn(ctx)
+  const eyes=()=>page.evaluate(()=>shift.host.signal[13])
+  const press=async label=>{
+    await page.evaluate(label=>{shift.show('fit');shift.sheet.items.find(o=>o.label===label).run();shift.close()},label)
+    await frames(6)
+  }
+  for(const real of [1.85,1.42,1.12]){
+    await page.evaluate(y=>{headset.position.y=y},real)
+    await frames(3)
+    await press('Fit to me')
+    assert.ok(Math.abs(await eyes()-1.57)<.011,real+' m eyes are fitted to the counter')
+  }
+  await press('Make me taller')
+  assert.ok(Math.abs(await eyes()-1.62)<.011)
+  await press('Reset fit')
+  await page.evaluate(()=>{headset.position.y=1.57;shift.host.calibrated=false;arms.input('right').position.set(.2,1.35,-.5);arms.input('left').position.set(-.12,1.42,-.1)})
+  await frames(8)
+  const hands=()=>page.evaluate(()=>['left','right'].map(s=>arms.point(s)))
+  const before=await hands()
+  for(let i=0;i<5;i++)await press('Longer arms')
+  const after=await hands()
+  assert.ok(before[1][2]-after[1][2]>.15,'an outstretched hand goes further')
+  assert.ok(Math.hypot(...after[0].map((v,i)=>v-before[0][i]))<.05,'a hand near the face stays put')
+  assert.equal(await page.evaluate(()=>shift.settings.arm),150)
+  await press('Reset fit')
+  await page.evaluate(()=>{shift.set('reach',0)})
+  await frames(6)
+  assert.equal(await page.evaluate(()=>shift.host.controls[1]),0,'nothing is grabbed from afar once that is off')
+})
+
+// With three CI jobs, the longer controller console test runs apart from both full returns.
+for(const model of ['android','metaQuest3'])test('WebXR • '+model+' • an inserted cartridge takes game input and the console keys work',async t=>{
   const ctx=await session(t,small),{page,frames,state}=ctx
   await clockIn(ctx,model)
   await arrival(ctx)
@@ -214,38 +247,6 @@ for(const model of ['metaQuest3','android'])test('WebXR • '+model+' • an ins
   await push(ctx,'right',Z.EJECT,Z.CONSOLE)
   await wait(page,()=>!shift.media)
   assert.deepEqual(await page.evaluate(()=>[shift.s.a.hand,shift.s.a.playing,shift.projection]),[H.OUTSIDE,0,null])
-})
-
-test('WebXR • the shop fits tall, short and seated clerks, and arms can be lengthened',async t=>{
-  const ctx=await session(t,small),{page,frames}=ctx
-  await clockIn(ctx)
-  const eyes=()=>page.evaluate(()=>shift.host.signal[13])
-  const press=async label=>{
-    await page.evaluate(label=>{shift.show('fit');shift.sheet.items.find(o=>o.label===label).run();shift.close()},label)
-    await frames(6)
-  }
-  for(const real of [1.85,1.42,1.12]){
-    await page.evaluate(y=>{headset.position.y=y},real)
-    await frames(3)
-    await press('Fit to me')
-    assert.ok(Math.abs(await eyes()-1.57)<.011,real+' m eyes are fitted to the counter')
-  }
-  await press('Make me taller')
-  assert.ok(Math.abs(await eyes()-1.62)<.011)
-  await press('Reset fit')
-  await page.evaluate(()=>{headset.position.y=1.57;shift.host.calibrated=false;arms.input('right').position.set(.2,1.35,-.5);arms.input('left').position.set(-.12,1.42,-.1)})
-  await frames(8)
-  const hands=()=>page.evaluate(()=>['left','right'].map(s=>arms.point(s)))
-  const before=await hands()
-  for(let i=0;i<5;i++)await press('Longer arms')
-  const after=await hands()
-  assert.ok(before[1][2]-after[1][2]>.15,'an outstretched hand goes further')
-  assert.ok(Math.hypot(...after[0].map((v,i)=>v-before[0][i]))<.05,'a hand near the face stays put')
-  assert.equal(await page.evaluate(()=>shift.settings.arm),150)
-  await press('Reset fit')
-  await page.evaluate(()=>{shift.set('reach',0)})
-  await frames(6)
-  assert.equal(await page.evaluate(()=>shift.host.controls[1]),0,'nothing is grabbed from afar once that is off')
 })
 
 // Plays the rules alone until something interesting walks in, then hands that shift to the headset.
