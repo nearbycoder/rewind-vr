@@ -173,6 +173,79 @@ test "a hand that vanishes briefly keeps hold, and one that stays away cancels" 
     assert !t.hands[RIGHT].live
 }
 
+test "a connected controller needs a grip or aim pose to steer or press" {
+    let b = blank()
+    let t = Tracker.new()
+    let e = Edges {}
+    let at = hand_word(LEFT)
+    put_controller(mut b, LEFT, RELAXED.at, 0.0, 0.0)
+    b[at + bxr.abi.HAND_STICK_Y] = -1.0
+    tick(mut t, b, LEFT, mut e)
+    assert t.left().stick.y == -1.0
+    b[at + bxr.abi.HAND_TRACKED] = 0.0
+    b[at + bxr.abi.HAND_TRIGGER] = 1.0
+    b[at + bxr.abi.HAND_BUTTONS] = (bxr.abi.BTN_SQUEEZE | bxr.abi.BTN_SECONDARY).to_f32()
+    run(mut t, b, LEFT, mut e, 6)
+    assert t.left().live && !t.left().tracked && t.left().stick == math.Vec2.ZERO
+    assert !t.left().menu.held && e == Edges {}
+    for pose in [bxr.abi.TRACKED_GRIP, bxr.abi.TRACKED_AIM] {
+        b[at + bxr.abi.HAND_TRACKED] = pose.to_f32()
+        tick(mut t, b, LEFT, mut e)
+        assert t.left().tracked && t.left().stick.y == -1.0
+        assert !t.left().menu.held && e == Edges {}
+    }
+    b[at + bxr.abi.HAND_BUTTONS] = 0.0
+    put_controller(mut b, LEFT, RELAXED.at, 0.0, 0.0)
+    tick(mut t, b, LEFT, mut e)
+    put_controller(mut b, LEFT, RELAXED.at, 1.0, 1.0)
+    tick(mut t, b, LEFT, mut e)
+    assert e == Edges { select_down: 1, grab_down: 1 }
+}
+
+test "a pointer can still press where a controller is hidden and a mouse needs no pose" {
+    let b = blank()
+    let t = Tracker.new()
+    let e = Edges {}
+    let at = hand_word(RIGHT)
+    put_controller(mut b, RIGHT, RELAXED.at, 1.0, 0.0)
+    b[at + bxr.abi.HAND_TRACKED] = 0.0
+    b[at + bxr.abi.HAND_STICK_Y] = -1.0
+    put_pointer(mut b, 0, RELAXED.at)
+    tick(mut t, b, RIGHT, mut e)
+    assert t.right().source == .Pointer && t.right().select.down && t.right().stick == math.Vec2.ZERO
+    clear_pointer(mut b, 0)
+    tick(mut t, b, RIGHT, mut e)
+    assert t.right().select.up && !t.right().grab.held
+    b[at + bxr.abi.HAND_TRACKED] = 3.0
+    tick(mut t, b, RIGHT, mut e)
+    assert e == Edges { select_down: 1, select_up: 1, grab_down: 1, grab_up: 1 }
+    b[bxr.abi.IN_MODE] = bxr.abi.MODE_FLAT.to_f32()
+    b[at + bxr.abi.HAND_TRACKED] = 0.0
+    tick(mut t, b, RIGHT, mut e)
+    assert t.right().source == .Mouse && t.right().select.down
+}
+
+test "a controller keeps a valid hold through brief pose loss and cancels once after grace" {
+    let b = blank()
+    let t = Tracker.new()
+    let e = Edges {}
+    let mask = hand_word(RIGHT) + bxr.abi.HAND_TRACKED
+    put_controller(mut b, RIGHT, RELAXED.at, 0.0, 1.0)
+    tick(mut t, b, RIGHT, mut e)
+    b[mask] = 0.0
+    run(mut t, b, RIGHT, mut e, 12)
+    assert t.right().grab.held && !t.right().tracked && t.right().grip.pos == RELAXED.at.pos
+    b[mask] = bxr.abi.TRACKED_AIM.to_f32()
+    tick(mut t, b, RIGHT, mut e)
+    assert t.right().grab.held && e == Edges { grab_down: 1 }
+    b[mask] = 0.0
+    run(mut t, b, RIGHT, mut e, 60)
+    assert !t.right().live
+    b[mask] = bxr.abi.TRACKED_GRIP.to_f32()
+    tick(mut t, b, RIGHT, mut e)
+    assert e == Edges { grab_down: 1, grab_up: 1, cancelled: 1 }
+}
+
 /// Root mean square angle from the true direction, over 200 frames of a hand held still.
 fn wobble(filtered: bool, seed: u64) -> f32 {
     let noise = Noise { state: seed }

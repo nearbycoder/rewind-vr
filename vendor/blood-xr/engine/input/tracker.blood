@@ -73,6 +73,8 @@ priv struct Memory {
     history: History = History {}
     /// Seconds since the hand was last seen.
     gap: f32 = 0.0
+    /// Controller buttons pressed out of sight wait for release before they can start an action.
+    blocked: u32 = 0
     had_joints: bool = false
     had_pointer: bool = false
     /// The headset sends pointers for this hand's pinches, so the joints alone don't select.
@@ -246,18 +248,22 @@ priv fn step(
     let ended = m.had_pointer && !pointing
     let joints = shape.is_some()
     let bare = h.kind == bxr.abi.HAND_TRACKED_HAND
+    // A connected WebXR gamepad can still report axes and presses after both poses vanish.
+    let controller = h.kind == bxr.abi.HAND_CONTROLLER &&
+        (f.mode == bxr.abi.MODE_FLAT || (h.tracked & (bxr.abi.TRACKED_GRIP | bxr.abi.TRACKED_AIM)) != 0)
     // A hand whose joints vanish is lost even if the host still lists it. One that never had any
     // is a host that only reports pinches.
-    let seen = pointing || ended || h.kind == bxr.abi.HAND_CONTROLLER
+    let seen = pointing || ended || controller
         || (bare && (joints || h.trigger > 0.0 || (!m.had_joints && h.tracked != 0)))
-    if !seen {
-        lose(mut s, mut m, dt)
-        return
-    }
+    if !seen { lose(mut s, mut m, dt) }
+    // A transient pointer can still arrive on this side while its gamepad is out of sight.
+    if h.kind != bxr.abi.HAND_CONTROLLER || f.mode == bxr.abi.MODE_FLAT { m.blocked = 0 }
+    else if !controller { m.blocked = controller_buttons(h, EDGE_TRIGGER.on) }
+    if !seen { return }
 
     let source: Source = if bare {
         .Hand
-    } else if h.kind == bxr.abi.HAND_NONE {
+    } else if !controller {
         .Pointer
     } else if f.mode == bxr.abi.MODE_FLAT {
         .Mouse
@@ -354,10 +360,17 @@ priv fn press(mut s: HandState, mut m: Memory, f: Frame, h: Hand, joints: bool, 
     let trigger = analog(h.trigger, h.buttons, bxr.abi.BTN_TRIGGER)
     if pointing { trigger = 1.0 }
     let squeeze = analog(h.squeeze, h.buttons, bxr.abi.BTN_SQUEEZE)
-    let menu = if (h.buttons & bxr.abi.BTN_SECONDARY) != 0 { 1.0 } else { 0.0 }
+    let menu: f32 = if (h.buttons & bxr.abi.BTN_SECONDARY) != 0 { 1.0 } else { 0.0 }
     let select = trigger
     let grab = squeeze
     let edge = EDGE_TRIGGER
+    if s.source == .Controller && m.blocked != 0 {
+        // A grip which was already held before a brief gap continues uninterrupted.
+        m.blocked = m.blocked & controller_buttons(h, EDGE_TRIGGER.off)
+        if !s.select.held && !pointing && (m.blocked & bxr.abi.BTN_TRIGGER) != 0 { select = 0.0 }
+        if !s.grab.held && (m.blocked & bxr.abi.BTN_SQUEEZE) != 0 { grab = 0.0 }
+        if !s.menu.held && (m.blocked & bxr.abi.BTN_SECONDARY) != 0 { menu = 0.0 }
+    }
     s.palm_to_face = joints && faces(s.shape, f.head.pos, s.palm_to_face)
     match s.source {
         .Hand => {
@@ -380,7 +393,9 @@ priv fn press(mut s: HandState, mut m: Memory, f: Frame, h: Hand, joints: bool, 
         }
         .Pointer => {
             edge = EDGE_DIGITAL
+            select = if pointing { 1.0 } else { 0.0 }
             grab = select
+            menu = 0.0
         }
         .Mouse => {
             edge = EDGE_DIGITAL
@@ -394,7 +409,7 @@ priv fn press(mut s: HandState, mut m: Memory, f: Frame, h: Hand, joints: bool, 
     s.grab.step(grab, edge, dt)
     if s.grab.down { m.grab_is_pinch = select >= edge.on }
     s.menu.step(menu, EDGE_MENU, dt)
-    s.stick = dead_zone(h.stick)
+    s.stick = if s.source == .Pointer { math.Vec2.ZERO } else { dead_zone(h.stick) }
 }
 
 /// How closed this hand's pinch counts as. A headset with gaze-and-pinch reports each pinch twice,
@@ -420,6 +435,13 @@ priv fn pinch_value(mut m: Memory, pinch: f32, pointing: bool, dt: f32) -> f32 {
 /// Some devices only set the button's bit.
 priv fn analog(value: f32, buttons: u32, bit: u32) -> f32 {
     if value == 0.0 && (buttons & bit) != 0 { 1.0 } else { value }
+}
+
+priv fn controller_buttons(h: Hand, threshold: f32) -> u32 {
+    let bits = h.buttons & bxr.abi.BTN_SECONDARY
+    if analog(h.trigger, h.buttons, bxr.abi.BTN_TRIGGER) >= threshold { bits = bits | bxr.abi.BTN_TRIGGER }
+    if analog(h.squeeze, h.buttons, bxr.abi.BTN_SQUEEZE) >= threshold { bits = bits | bxr.abi.BTN_SQUEEZE }
+    bits
 }
 
 /// Holds the ray still through the start of a pinch, so it selects what was aimed at.

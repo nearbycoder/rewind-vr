@@ -942,15 +942,17 @@ fn Clerk.step(mut c: Clerk, mut w: bxr.World, s: Store, mut r: Room, t: bxr.inpu
         if !t.hands[i].live {
             // A hand that went out of sight for good lets go gently.
             if c.joy == i.to_i32() { c.joy = -1 }
+            if c.lid == i.to_i32() { c.lid = -1 }
             if c.grip[i] >= 0 { let k = c.grip[i].to_u64(); c.things[k].hand = -1; c.things[k].vel = math.Vec3.ZERO; c.grip[i] = -1 }
             c.tip[i] = -1
             continue
         }
         c.since[i] += dt
+        // Freeze unfinished gestures through a short gap, including the hand on a case lid.
+        if !act.active { continue }
         if c.grip[i] >= 0 {
             let k = c.grip[i].to_u64()
             if c.things[k].id < 0 || c.things[k].hand != i.to_i32() { c.grip[i] = -1; continue }
-            if !act.active { continue }
             let goal = c.trail(i,k,act,dt)
             if c.things[k].fly > 0.0 {
                 c.things[k].fly -= dt
@@ -971,7 +973,7 @@ fn Clerk.step(mut c: Clerk, mut w: bxr.World, s: Store, mut r: Room, t: bxr.inpu
         }
         c.settle(i,surface(r,act.grip.pos)-act.grip.pos.y+0.034,act.linear_vel.y,dt)
         if c.lid == i.to_i32() { c.lift(i,act); continue }
-        if frozen || busy[i] || !act.active { c.tip[i] = -1; continue }
+        if frozen || busy[i] { c.tip[i] = -1; continue }
         // Game inputs must not touch a card, ring the bell or restart the cabinet under the ray.
         if playing {
             // Even without controllers a fingertip can eject the game at the console itself.

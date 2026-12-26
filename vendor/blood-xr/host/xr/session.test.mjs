@@ -141,7 +141,7 @@ test('without a floor, one is placed a standing eye height down', async () => {
   browser({ isSessionSupported: async () => true, requestSession: async () => session });
   const xr = await openSession({});
   assert.equal(xr.floorGuessed, true);
-  assert.deepEqual(xr.space.offset.position, { y: -1.6 });
+  assert.deepEqual(xr.space.offset.position, { x: 0, y: -1.6, z: 0 }); // REWIND: no horizontal offset in IWER
 });
 
 test('a refused frame rate leaves the session running', async () => {

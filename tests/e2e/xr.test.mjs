@@ -5,7 +5,7 @@ import { session } from './session.mjs'
 import { clockIn,caseOf,carry,squeeze,spot,push,serve,open,arrival,takeOut,mend,rewind,pack,walk,step,letGo,noMenus,reach,tapPC,grab,thing,fetchFar,scanner,patience } from './hands.mjs'
 import { Phase as P,Hand as H,Status as S,Spot as Z,Key as K,Item as I,Action as A,Incident as E } from '../../content/contract.js'
 import { game,visit } from '../play.mjs'
-import { IN_VIEW_COUNT } from '../../vendor/blood-xr/host/abi.js'
+import { IN_VIEW_COUNT, IN_HANDS, HAND_KIND, HAND_TRACKED, HAND_STICK_Y, HAND_CONTROLLER, TRACKED_AIM, TRACKED_GRIP } from '../../vendor/blood-xr/host/abi.js'
 
 // PART=1/3 runs every third test, so a build machine can share the headset work between several browsers.
 const [part,parts]=(process.env.PART??'1/1').split('/').map(Number)
@@ -381,4 +381,127 @@ test('WebXR • Nightmare mode has no guide, no guests bearing gifts and no roll
   // After a while somebody turns up, quietly, and a heart starts to beat.
   await page.waitForFunction(()=>shift.host.sense[41]>.2,null,{timeout:30000*patience})
   assert.equal(await page.evaluate(()=>shift.s.a.spooky),0,'it changes nothing in the campaign')
+})
+
+// Keep the actual input source, buttons and axes connected. Only its poses go missing.
+async function occlude(page,side){
+  await page.evaluate(side=>{
+    const session=shift.host.xr.session,source=[...session.inputSources].find(s=>s.handedness===side)
+    const getPose=XRFrame.prototype.getPose
+    arms.hidden=''
+    XRFrame.prototype.getPose=function(space,base){
+      if(space===source.gripSpace&&['grip','both'].includes(arms.hidden))return null
+      if(space===source.targetRaySpace&&['aim','both'].includes(arms.hidden))return null
+      return getPose.call(this,space,base)
+    }
+    arms.frame=()=>new Promise(resolve=>session.requestAnimationFrame(resolve))
+  },side)
+}
+
+test('WebXR • a connected controller with no poses cannot keep walking down the aisle',async t=>{
+  const ctx=await session(t,small),{page,frames}=ctx
+  await clockIn(ctx)
+  await occlude(page,'left')
+  await page.evaluate(()=>shift.host.go(7))
+  await frames(8)
+  const [start,seen,settled,lost,aim,grip]=await page.evaluate(async indices=>{
+    const h=shift.host,left=arms.input('left')
+    const measure=async (hidden,seconds)=>{
+      arms.hidden=hidden
+      const until=h.time+seconds
+      do{await arms.frame()}while(h.time<until)
+      return {z:h.signal[14],raw:indices.map(i=>h.x.input[i])}
+    }
+    const start=h.signal[14]
+    left.updateAxes('thumbstick',0,-1)
+    const path=[start,await measure('',.3),await measure('both',.65),await measure('both',.55),
+      await measure('grip',.35),await measure('aim',.35)]
+    left.updateAxes('thumbstick',0,0)
+    return path
+  },[HAND_KIND,HAND_TRACKED,HAND_STICK_Y].map(i=>IN_HANDS+i))
+  assert.ok(seen.z>start+.05)
+  assert.deepEqual(lost.raw,[HAND_CONTROLLER,0,-1])
+  assert.ok(Math.abs(lost.z-settled.z)<.002,'walking stops after the normal braking interval')
+  assert.equal(aim.raw[1],TRACKED_AIM)
+  assert.equal(grip.raw[1],TRACKED_GRIP)
+  assert.ok(aim.z>lost.z+.05&&grip.z>aim.z+.05,'either pose lets the clerk walk again')
+})
+
+test('WebXR • missing poses cannot grab a case, flip its lid or eject a return',async t=>{
+  const ctx=await session(t,small),{page,frames,state}=ctx
+  await clockIn(ctx)
+  await occlude(page,'right')
+  await arrival(ctx)
+  const {target}=await state(),box=(await caseOf(ctx,target)).index
+  const blindGrab=async index=>{
+    await reach(ctx,'right',(await thing(ctx,index)).p)
+    await page.evaluate(()=>{arms.targets.right=null;arms.hidden='both'})
+    await squeeze(ctx,'right')
+    assert.equal((await thing(ctx,index)).hand,-1,'an unseen squeeze has no target')
+    await page.evaluate(()=>{arms.hidden=''})
+    await frames(4)
+    assert.equal((await thing(ctx,index)).hand,-1,'no late press on recovery')
+    await squeeze(ctx,'right',false)
+  }
+  await blindGrab(box)
+  assert.equal((await state()).selected,-1)
+  await grab(ctx,'right',box)
+  await carry(ctx,'right',box,[.21,1.3,-.31])
+  // Two frames fit inside the hold grace period even on the software renderer.
+  await page.evaluate(async()=>{
+    arms.targets.right=null
+    arms.hidden='both'
+    arms.input('right').updateButtonValue('trigger',1)
+    await arms.frame()
+    await arms.frame()
+    arms.input('right').updateButtonValue('trigger',0)
+    arms.hidden=''
+  })
+  await frames(4)
+  assert.equal((await thing(ctx,box)).hand,1)
+  assert.equal((await state()).hand,H.CLOSED)
+  await letGo(ctx,'right')
+
+  const s=game()
+  visit(s,false)
+  s.act(A.NEXT)
+  for(const op of [A.OPEN_CASE,A.REMOVE,A.INSPECT])s.act(op)
+  const tape=s.stock[s.a.selected]
+  while(tape.damage)s.act(A.REPAIR,tape.damage)
+  s.act(A.LOAD,H.REWINDER)
+  await arrive(ctx,s.save())
+  await blindGrab(I.TAPE)
+  assert.equal((await state()).hand,H.REWINDER)
+  await grab(ctx,'right',I.TAPE)
+  await wait(page,h=>shift.s.a.hand===h,H.OUTSIDE)
+  await noMenus(ctx)
+})
+
+test('WebXR • losing the second hand cancels the lid gesture without dropping the case',async t=>{
+  const ctx=await session(t,small),{page,frames,state}=ctx
+  await clockIn(ctx)
+  await occlude(page,'right')
+  await arrival(ctx)
+  const box=(await caseOf(ctx,(await state()).target)).index
+  await grab(ctx,'left',box,[-.05,0,0])
+  await carry(ctx,'left',box,[-.2,1.3,-.3])
+  const [x,y,z]=(await thing(ctx,box)).p
+  await reach(ctx,'right',[x+.08,y,z+.02])
+  await squeeze(ctx,'right')
+  await page.evaluate(async()=>{
+    arms.targets.right=null
+    arms.hidden='both'
+    const until=shift.host.time+.8
+    while(shift.host.time<until)await arms.frame()
+    arms.squeeze('right',0)
+    await arms.frame()
+    arms.hidden=''
+  })
+  await frames(5)
+  assert.equal((await thing(ctx,box)).hand,0)
+  assert.equal((await state()).hand,H.CLOSED)
+  await squeeze(ctx,'right')
+  await reach(ctx,'right',[x+.18,y,z+.08])
+  await letGo(ctx,'right')
+  assert.equal((await state()).hand,H.OPEN,'a fresh grip still opens the case')
 })
