@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {session} from './session.mjs'
 import {game,visit as serve} from '../play.mjs'
 import {Phase as P,Hand as H,Spot as Z,Status as S,Action as A,fields} from '../../content/contract.js'
+import {options} from '../../web/game/dialogue.js'
 
 test('a customer request, two scans, popcorn, reload, repair, rewind and file',async t=>{
   const {page,click,visit,ready,state}=await session(t)
@@ -48,6 +49,29 @@ test('a customer request, two scans, popcorn, reload, repair, rewind and file',a
   assert.equal((await state()).phase,P.REQUEST)
   assert.equal(await page.evaluate(()=>shift.s.stock[0].status),S.SHELF)
   assert.ok(await page.evaluate(()=>shift.mix.loaded.size>2))
+})
+
+test('importing the same request with a played tape refreshes the choices',async t=>{
+  const {page,click,visit}=await session(t)
+  await visit()
+  const s=game('career',1),[decoy,goal]=options(s)
+  await page.getByRole('button',{name:decoy.title}).waitFor()
+  s.act(A.PICK,decoy.id)
+  for(const op of [A.OPEN_CASE,A.REMOVE,A.LOAD])s.act(op,H.PLAYER)
+  s.act(A.SCRUB,50)
+  for(const op of [A.EJECT,A.PACK,A.CLOSE_CASE,A.PUT_DOWN])s.act(op)
+  await click('Pause menu')
+  await page.keyboard.press('ArrowRight')
+  const picker=page.waitForEvent('filechooser')
+  await click('Import save')
+  page.once('dialog',dialog=>dialog.accept())
+  await (await picker).setFiles({name:'shift.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(s.save()))})
+  await page.waitForFunction(id=>shift.s.stock[id].position===50,decoy.id)
+  assert.deepEqual(await page.evaluate(()=>shift.choices.map(t=>t.id)),options(s).map(t=>t.id))
+  assert.equal(await page.getByRole('button',{name:decoy.title}).count(),0)
+  await click(goal.title)
+  await click('Scan case')
+  assert.equal(await page.evaluate(()=>shift.s.a.phase),P.APPROVED)
 })
 
 test('an interrupted repair and a second try at Denny’s request leave one paid rental',async t=>{

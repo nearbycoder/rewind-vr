@@ -84,12 +84,26 @@ fn Store.read(mut s: Store, data: [i32]) -> bool {
     true
 }
 
+/// A replacement ledger is a cut to another shift, not the next customer.
+/// Keep the physical inputs live so a held squeeze cannot become a fresh grab.
+fn Game.replace_shift(mut g: Game) {
+    g.clerk.clear_counter(mut g.room)
+    g.held = 0
+    g.hover = -1
+    g.visitors.era = -1
+    g.visitors.seen = -2
+    g.fun.era = -1
+}
+
 @export("store_start")
 pub fn store_start(h: u64, cfg: [i32], titles: [i32]) -> i32 {
     let (lease, s) = open(h)
     let fresh = Store.blank()
     let ok = fresh.start(cfg, titles)
-    if ok { s.game.store = fresh }
+    if ok {
+        s.game.store = fresh
+        s.game.replace_shift()
+    }
     close(move lease, move s)
     if ok { 1 } else { 0 }
 }
@@ -136,6 +150,7 @@ pub fn store_read(h: u64, mut data: [i32]) -> i32 {
 pub fn store_restore(h: u64, data: [i32]) -> i32 {
     let (lease, s) = open(h)
     let ok = s.game.store.read(data)
+    if ok { s.game.replace_shift() }
     close(move lease, move s)
     if ok { 1 } else { 0 }
 }

@@ -105,6 +105,7 @@ export class Shift {
   }
   setScene(){
     this.resetMedia()
+    this.chooser=''
     this.zoomed=false;this.spin=0;this.answer=-1
     this.present=null
     this.stack=[]
@@ -134,7 +135,6 @@ export class Shift {
       this.toast('That save could not be read. Choose a new game to replace it.',true)
     }
     this.tour=false
-    this.chooser=''
     this.setScene()
     this.mix.play('door')
     const query=new URLSearchParams({mode:next.id})

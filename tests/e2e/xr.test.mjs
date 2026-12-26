@@ -356,7 +356,28 @@ test('WebXR • recommendation clues use the cases and score, even when Nico is 
   const s=game('challenge',24)
   assert.ok(s.a.guest===0&&s.rated)
   await clockIn(ctx,'metaQuest3','mode=challenge')
+  // A new game and a restored game can both start at clue one. Deal the old
+  // choices first so a quick headset cannot mask cases left under the new ones.
+  const checkCases=async()=>{
+    const [cases,choices]=await page.evaluate(n=>[
+      arms.things().slice(0,n).filter(t=>t.id>=0).map(t=>[t.id,t.hand]),
+      shift.choices.map(t=>[t.id,-1])
+    ],I.TAPE)
+    assert.equal(choices.length,3)
+    assert.deepEqual(cases,choices,'only the three current cases are on the counter, in order')
+  }
+  await arrival(ctx)
+  await page.evaluate(()=>{shift.s.start(shift.s.campaign,{seed:1});shift.setScene()})
+  await ctx.frames(3)
+  await arrival(ctx)
+  await checkCases()
+  const held=(await caseOf(ctx,(await state()).target)).index
+  await grab(ctx,'right',held)
+  assert.equal(await page.evaluate(()=>{const save=shift.s.save();save.data[0]=-1;return shift.s.restore(save)}),false)
+  assert.equal((await thing(ctx,held)).hand,1,'a rejected save leaves the current hand alone')
   await arrive(ctx,s.save())
+  await checkCases()
+  await letGo(ctx,'right')
   await wait(page,()=>shift.host.sense[40]===1)
   assert.equal((await thing(ctx,I.CARD)).id,-1,'there is no ID to check in the quiz')
   assert.ok(!await page.evaluate(()=>shift.pad.rows.some(r=>r.text.includes('card'))))
