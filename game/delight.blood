@@ -39,7 +39,7 @@ fn Clerk.lesson(c: Clerk, s: Store, r: Room, ctl: [f32], head: math.Vec3) -> Ste
     let card = c.things[I_CARD.to_u64()]
     let above = v(0.0,0.05,0.0)
     if a.phase == P_REQUEST {
-        if a.guest == 0 && (a.verified == 0 || s.rated()) {
+        if a.mode != M_CHALLENGE && a.guest == 0 && (a.verified == 0 || s.rated()) {
             if a.verified != 0 { return Step { code: 27, at: v(-0.085,1.1+level,-0.86) } }
             return Step { code: 26, at: card.pose.pos.add(above), held: card.hand >= 0 }
         }
@@ -113,7 +113,7 @@ fn Clerk.mending(c: Clerk, s: Store, r: Room, head: math.Vec3) -> Step {
     }
     if a.hand != H_REWINDER { return Step {} }
     if a.motor != 0 { return Step { code: 17, at: rewind_pose().point(v(0.0,0.2+level,-0.02)), held: true } }
-    if t.position > 0 { return Step { code: 16, at: rewind_pose().point(v(-0.04,0.09+level,0.085)) } }
+    if t.damage == 0 && t.position > 0 { return Step { code: 16, at: rewind_pose().point(v(-0.04,0.09+level,0.085)) } }
     Step { code: 29, at: reel }
 }
 

@@ -2,9 +2,9 @@
 // rule the flat game uses. The other half of this file is what a clerk would know at a glance:
 // the notepad by the till, what the customer is saying, and a few words above the working hand.
 import { giftAt, Deed as D, Key as K, Item as I, Cue as C, Action as A, Note as N, Phase as P, Mode as M, Hand as H, Media as F, Status as S, Spot as Z, Incident as E } from '../../content/contract.js'
-import { people,products,questions,pitch,rejection } from '../../content/people.js'
+import { people,products,questions,pitch } from '../../content/people.js'
 import { cursed } from '../../content/nightmare.js'
-import { cash,clock,clue,dialogue,alertFor,greeting,gossip } from './dialogue.js'
+import { cash,clock,request,approval,outcome,dialogue,alertFor,gossip,clueNumber } from './dialogue.js'
 import { stories } from '../../content/stories.js'
 import { learned,SALE,RETURN,DOOR,WALK } from './lessons.js'
 import { warnings } from './feedback.js'
@@ -16,6 +16,8 @@ const album=['rain','thunder','modem','popcorn']
 const mediaName=t=>['tape','cartridge','disc'][t.format]
 const ready=t=>!t.damage&&(t.format!==F.VHS||!t.position)
 const full=a=>a.tonight>=a.quota&&![M.CHALLENGE,M.RUSH,M.SANDBOX,M.DAILY].includes(a.mode)
+const rental=({a,stock})=>a.last_grade>0&&stock[a.last_title]?.status===S.RENTED&&stock[a.last_title].borrower===a.last_guest
+const given=g=>g.gone===g.s.a.served+g.s.a.missed||Boolean(g.after)
 
 // Some customers bring their guesses to the counter. Others send the clerk to look.
 export function fetching(g){
@@ -67,7 +69,7 @@ function press(g,key){
     else if(a.tonight<a.quota&&!s.free)twice(g,'sign',(a.quota-a.tonight)+' more customers tonight. Flip again to close early.',()=>g.act(A.END))
     else g.act(A.END)
   }else if(key===K.TOTAL){
-    if(a.phase===P.RECEIPT)g.toast('Paid. Hand over the case.')
+    if(a.phase===P.RECEIPT)g.toast(outcome(s)+'. '+(rental(s)&&!given(g)?'Hand over the case.':full(a)?'Flip the sign to close.':'Ring the bell.'))
     else if(a.phase!==P.APPROVED)g.toast('Pass the right case over the scanner first.',true)
     else if(!a.card)g.toast(warnings[N.NEED_CARD],true)
     else{g.mix.play('drawer',.8);g.toast(cash(s.total)+'. Put their cash in the drawer.')}
@@ -212,6 +214,7 @@ function service(g){
   const {s}=g,{a}=s,t=s.stock[a.selected],m=s.catalog[a.selected],name=mediaName(t)
   if(!a.hand&&!a.checked&&t.status===S.MISPLACED)return [row('Shelve it under '+m.genre+', '+m.title[0])]
   const list=[]
+  if(a.hand>=H.REWINDER&&t.damage)return [row('Deck jam. Take the tape out'),row('Look it over, then use the pencil')]
   if(a.wrong_case&&a.return_id===a.selected)return [row('Open the case, take the tape out',a.hand===H.OUTSIDE),row('Labels don’t match. Scan the tape')]
   list.push(row('Open it, take the '+name+' out',a.hand>H.OPEN||a.checked))
   list.push(row('Hold the '+name+' up and look it over',a.checked))
@@ -251,12 +254,16 @@ export function notepad(g){
         row('Watch five seconds',a.watched),row('Rewind to the beginning',a.watched===2),row('Touch the screen'))
     }
   }else if(a.mode===M.ARCADE){head='Free play';sub='Four games, two cabinets';rows.push(row('Grab a stick to start'),row('Press the buttons to act'),row('Step away to quit'))}
+  else if(a.mode===M.CHALLENGE&&a.phase===P.RECEIPT){
+    head=outcome(s)+' • '+a.score+' pts'
+    sub='Clue '+clueNumber(a)+' of 10'
+    rows.push(row(s.catalog[a.last_title].title),row(a.tonight>=10?'Ring the bell for results':'Ring the bell for the next clue'))
+  }
   else if(a.phase===P.RECEIPT){
-    head=a.last_grade?'Paid • '+cash(a.last_total):'Missed that one'
-    const given=g.gone===a.served+a.missed||Boolean(g.after)
+    head=outcome(s)+(a.last_total?' • '+cash(a.last_total):'')
     sub=Math.max(0,a.quota-a.tonight)+' more tonight'
     if(a.last_grade&&a.last_total)rows.push(row('Tear off the receipt'))
-    if(a.last_grade&&s.stock[a.last_title]?.status===S.RENTED)rows.push(row('Hand '+who+' the case',given))
+    if(rental(s))rows.push(row('Hand '+who+' the case',given(g)))
     if(full(a))rows.push(row('Flip the sign to CLOSED'),row('Or ring the bell to stay open'))
     else rows.push(row('Ring the bell for the next one'))
   }else if(a.incident===E.COINS&&!a.resolved&&a.due>0&&a.phase===P.APPROVED){
@@ -283,9 +290,9 @@ export function notepad(g){
   }else if(a.target<0){head=who??'Quiet';sub='Nothing left to rent';rows.push(row('Shelve what’s in the bin'),row('Press NO SALE'))}
   else{
     head=who+'’s request'
-    sub=fetching(g)?'Fetch it from the aisles':a.mode===M.CHALLENGE?'Clue '+(a.tonight+1)+' of 10':'One of these three?'
-    if(a.guest===0)rows.push(row('Check the photo on the card',a.verified))
-    if(s.rated&&a.verified)rows.push(row('Too young. Hand the card back'))
+    sub=fetching(g)?'Fetch it from the aisles':a.mode===M.CHALLENGE?'Clue '+clueNumber(a)+' of 10':'One of these three?'
+    if(a.mode!==M.CHALLENGE&&a.guest===0)rows.push(row('Check the photo on the card',a.verified))
+    if(a.mode!==M.CHALLENGE&&s.rated&&a.verified)rows.push(row('Too young. Hand the card back'))
     else{
       if(fetching(g))rows.push(...find(g))
       questions.forEach((q,i)=>rows.push(row('Ask: '+q,a.hints&(1<<i),()=>g.act(A.ASK,i))))
@@ -305,13 +312,10 @@ export function speech(g){
   if(a.mode===M.NIGHTMARE){const [name,text]=dialogue(s);return {name,text}}
   if(!p||a.mode===M.ASMR||a.mode===M.ARCADE)return null
   if(a.phase===P.RETURN)return {name:p.name,text:p.returning}
-  if(a.phase===P.APPROVED)return {name:p.name,text:pitch[a.snacks]+(a.due?' What’s this '+cash(a.due)+' fee?':'')}
-  if(a.phase===P.RECEIPT){const [name,text]=dialogue(s);return {name:name.startsWith('Correct')?p.name:name,text}}
-  if(a.target<0)return {name:p.name,text:clue(s)}
-  if(a.verified&&s.rated)return {name:'Nico',text:'So my library card doesn’t make me seventeen?'}
-  if(a.hints)return {name:p.name,text:clue(s)}
-  if(a.attempts)return {name:p.name,text:rejection[a.attempts-1]+' '+clue(s)}
-  return {name:p.name,text:(a.mode===M.CHALLENGE?'':greeting(s)+' ')+clue(s)}
+  if(a.phase===P.APPROVED)return {name:p.name,text:approval(s)}
+  if(a.phase===P.RECEIPT){const [name,text]=dialogue(s);return {name:a.mode===M.CHALLENGE?p.name:name,text}}
+  if(a.mode!==M.CHALLENGE&&a.verified&&s.rated)return {name:'Nico',text:'So my library card doesn’t make me seventeen?'}
+  return {name:p.name,text:request(s)}
 }
 
 // A name under every gap on the shelf, and something worth hearing about the ones that are filled.

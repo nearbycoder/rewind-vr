@@ -1,7 +1,7 @@
 import { Action as A, Mode as M, Phase as P, Hand as H } from '../../content/contract.js'
 import { cursed } from '../../content/nightmare.js'
 import { games } from '../arcade/games.js'
-import { cash,dialogue,alertFor,clock } from './dialogue.js'
+import { cash,dialogue,alertFor,clock,clueNumber } from './dialogue.js'
 import { button,nav } from './commands.js'
 import { Tablet,paged,controls,channel,transport } from './tablet.js'
 import { element as el,icon,iconsIn } from '../icons.js'
@@ -174,7 +174,7 @@ export class UI {
     const score=[M.RUSH,M.ARCADE,M.CHALLENGE].includes(a.mode)
     let progress='Visit '+(a.tonight+(a.phase===P.RECEIPT?0:1))+' / '+a.quota
     if(a.mode===M.RUSH)progress=clock(1800-a.shift_time)
-    else if(a.mode===M.CHALLENGE)progress='Clue '+Math.min(a.tonight+1,10)+'/10'
+    else if(a.mode===M.CHALLENGE)progress='Clue '+clueNumber(a)+'/10'
     else if(a.mode===M.NIGHTMARE)progress='Tapes '+a.spooky+'/3'
     else if(a.mode===M.COLLECTOR)progress='Rare '+a.trophy+'/'+a.goal
     else if(a.mode===M.ASMR)progress='Rewinds '+a.reel_count

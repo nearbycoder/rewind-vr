@@ -1,5 +1,5 @@
 import { Experience } from '../../vendor/blood-xr/host/core.js'
-import { fields, patrons, schemaVersion, Mode, Note } from '../../content/contract.js'
+import { fields, patrons, schemaVersion, Mode, Note, Phase } from '../../content/contract.js'
 import { configuration } from '../../content/campaigns.js'
 
 const rating = {G:0, PG:1, 'PG-13':2, R:3, E:0, T:2, M:3}
@@ -96,7 +96,13 @@ export class Store {
     return true
   }
   has(id) { return (this.a.upgrades & (1<<id)) !== 0 }
-  get total() { return this.rental+this.extras+this.a.due }
+  // A quote includes the requested rental. The register only includes it after the scan.
+  get total() { return this.a.phase===Phase.RECEIPT?this.a.last_total:this.rental+this.extras+this.a.due }
+  get balance() {
+    const {a}=this
+    if(a.phase>=Phase.CLOSED)return 0
+    return a.scanned||a.phase===Phase.RECEIPT?this.total:this.extras+a.due
+  }
   get free() { return [Mode.ASMR,Mode.ARCADE,Mode.NIGHTMARE,Mode.SANDBOX].includes(this.a.mode) }
   save() {
     const {x} = this

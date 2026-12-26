@@ -1,7 +1,7 @@
 // The words that go with the gold arrow. `Clerk.lesson` in game/delight.blood decides which step a new clerk is on,
 // and nothing moves along until they have done it. Each part of the job stops being explained once it has been done.
 import { people } from '../../content/people.js'
-import { Media as F } from '../../content/contract.js'
+import { Media as F, Mode as M } from '../../content/contract.js'
 
 export const SALE=1,RETURN=2,DOOR=4,WALK=8
 
@@ -12,7 +12,7 @@ const steps={
   4:()=>['Card over the red beam'],
   5:()=>['Take their cash'],
   6:()=>['Into the drawer','It opens for you'],
-  7:()=>['Paid! Pick up the case'],
+  7:(g,s)=>[(s.a.mode===M.CHALLENGE?'Right!':s.a.last_total?'Paid!':'Free rental!')+' Pick up the case'],
   8:(g,s)=>['Hand it to '+(people[s.a.guest]?.name??'them'),'Reach over and let go'],
   9:()=>['A return. Pick it up'],
   10:g=>['Open the lid',g.bare?'Pinch it with your other hand and pull':'Pull the trigger, or use your other hand'],
@@ -33,7 +33,7 @@ const steps={
   26:()=>['Hold up the card','Check the photo first'],
   27:()=>['Too young. Hand the card back'],
   28:(g,s)=>['Hold it up and look it over'],
-  29:(g,s)=>['Rewound! Take the '+thing(s)+' out'],
+  29:(g,s)=>[s.stock[s.a.selected]?.damage?'Jammed! Take the tape out':'Rewound! Take the '+thing(s)+' out'],
   30:(g,s)=>{
     const m=s.catalog[s.a.selected]
     return ['Slide it into this gap',m?m.genre+' • '+m.title[0].toUpperCase():'']

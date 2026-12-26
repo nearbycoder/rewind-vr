@@ -18,6 +18,7 @@ import { Notes } from './notes.js'
 
 const modesThatPause=new Set(['menu','settings','fit','help','lesson','switch','restart','modes'])
 const framesThatOpen=new Set([N.WON,N.CLOSED])
+const checkpoints=new Set([N.FILED,N.PARKED,N.TRACKED,N.WAIVED,N.MEMBER,N.FIXED,N.WINDING,N.RESOLVED,N.NO_MATCH])
 const steps=new Set([N.OPENED,N.REMOVED,N.CHECKED,N.FIXED,N.LOADED,N.EJECTED,N.PACKED,N.SEALED,N.REWOUND])
 const stationTour=[7,1,2,3,4,5,8,9,0]
 const tourText=[
@@ -92,6 +93,7 @@ export class Shift {
   }
   setScene(){
     this.zoomed=false;this.spin=0;this.answer=-1
+    this.present=null
     this.stack=[]
     this.clipboard=false;this.gone=-1;this.after=null
     this.host.controls[18]=this.tour?1:0
@@ -113,12 +115,12 @@ export class Shift {
     const next=byId(campaign.id)
     this.s.start(next,{year:campaign.year})
     this.book=new Book(this.s)
+    this.message=''
     if(resume&&!this.book.accept(slot(next))) {
       this.book.blocked=true
       this.toast('That save could not be read. Choose a new game to replace it.',true)
     }
     this.tour=false
-    this.message=''
     this.keys.clear()
     this.chooser=''
     this.setScene()
@@ -294,6 +296,7 @@ export class Shift {
     this.mix.action(op,n,x)
     this.host.haptic(bad?.15:n===N.PAID?.76:.48,bad?100:n===N.PAID?70:37)
     let info=bad?warnings[n]:feedback[n]
+    if(n===N.NO_MATCH)info=s.catalog[op===A.CHOOSE?x:prev].title+' · '+(a.attempts===1?'Two tries left':'Last try')+(a.hints===15?'. Check the clues.':'. Ask for a clue.')
     if(n===N.PAID)info=cash(a.last_total)+' paid · Receipt ready'
     if(n===N.PICKED)info=s.catalog[a.selected].title+' · '+s.catalog[a.selected].rating
     if(n===N.CHECKED)info=s.stock[a.selected].damage?'Damage found. Use the repair kit.':'No damage found'
@@ -311,14 +314,14 @@ export class Shift {
     // Whatever the last message was about is over once the shop moves on.
     if(info)this.toast(info,bad)
     else if(a.phase!==was)this.hush()
-    this.book.dirty=true
+    if(a.phase!==was||checkpoints.has(n)||op===A.SELL&&!bad||op===A.REWIND&&n===N.BROKEN)this.save()
+    else this.book.dirty=true
     this.electronics.update(true)
     if(n===N.PLAYING && a.hand===H.CONSOLE){
       this.startGame(Math.max(0,games.findIndex(m=>m.title===s.catalog[a.selected].title)))
     }else if(framesThatOpen.has(n)||a.phase>=P.CLOSED){
-      this.save();this.goto('report')
+      this.goto('report')
     }else if(a.phase!==was || n===N.ARRIVED || n===N.BEGUN || n===N.FILED || n===N.CORRECT || n===N.DOWN || n===N.WORLD || n===N.FOUND){
-      if(a.phase===P.RECEIPT||n===N.FILED)this.save()
       this.goto('guide')
     }else this.refresh()
     return !bad

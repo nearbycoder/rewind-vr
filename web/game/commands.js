@@ -111,7 +111,7 @@ export function available(g) {
   if(a.phase===P.RECEIPT){
     result.push(advance(g))
     if(a.mode!==M.CHALLENGE && a.mode!==M.DAILY && a.mode!==M.RUSH && a.tonight>=a.quota)result.push(action(g,'Stay open',A.NEXT))
-    result.push(nav(g,'Receipt','receipt',cash(a.last_total)))
+    result.push(a.mode===M.CHALLENGE?nav(g,'Review answer','receipt',a.score+' pts'):nav(g,'Receipt','receipt',cash(a.last_total)))
     return result
   }
   if(issue)result.push(issue)

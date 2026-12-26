@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import run from 'node:test'
 import { session } from './session.mjs'
 import { clockIn,caseOf,carry,squeeze,spot,push,serve,open,arrival,takeOut,mend,rewind,pack,walk,step,letGo,noMenus,reach,tapPC,grab,thing,fetchFar,scanner,patience } from './hands.mjs'
-import { Phase as P,Hand as H,Status as S,Spot as Z,Key as K,Item as I,Action as A } from '../../content/contract.js'
+import { Phase as P,Hand as H,Status as S,Spot as Z,Key as K,Item as I,Action as A,Incident as E } from '../../content/contract.js'
 import { game,visit } from '../play.mjs'
 import { IN_VIEW_COUNT } from '../../vendor/blood-xr/host/abi.js'
 
@@ -274,6 +274,50 @@ test('WebXR • a new clerk is shown each step until they have done it, and the 
   assert.equal(await page.evaluate(()=>shift.s.members[1].visits),3)
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.endsWith('settings')))).learned&1),1,'and that is remembered')
   await frames(4)
+  await noMenus(ctx)
+})
+
+test('WebXR • a jam changes the guide from REW to taking the tape out for repair',async t=>{
+  const ctx=await session(t,small),{page,state}=ctx
+  await clockIn(ctx)
+  const s=game()
+  assert.ok(s.restore(shiftWith(({a})=>a.incident===E.JAM&&!a.resolved&&a.phase===P.REQUEST)))
+  s.act(A.PICK,s.a.special)
+  for(const op of [A.OPEN_CASE,A.REMOVE,A.INSPECT])s.act(op)
+  s.act(A.LOAD,H.REWINDER)
+  await arrive(ctx,s.save())
+  const on=code=>wait(page,code=>shift.host.sense[40]===code,code)
+  await on(16)
+  await push(ctx,'right',Z.REWIND)
+  await on(29)
+  assert.equal(await page.evaluate(()=>shift.s.stock[shift.s.a.selected].damage),2)
+  await grab(ctx,'right',I.TAPE)
+  await carry(ctx,'right',I.TAPE,[.12,1.42,-.3],{within:.03})
+  await on(13)
+  await mend(ctx)
+  await rewind(ctx)
+  assert.equal((await state()).reel_count,s.a.reel_count+1)
+  await noMenus(ctx)
+})
+
+test('WebXR • recommendation clues use the cases and score, even when Nico is playing',async t=>{
+  const ctx=await session(t,small),{page,state}=ctx
+  const s=game('challenge',24)
+  assert.ok(s.a.guest===0&&s.rated)
+  await clockIn(ctx,'metaQuest3','mode=challenge')
+  await arrive(ctx,s.save())
+  await wait(page,()=>shift.host.sense[40]===1)
+  assert.equal((await thing(ctx,I.CARD)).id,-1,'there is no ID to check in the quiz')
+  assert.ok(!await page.evaluate(()=>shift.pad.rows.some(r=>r.text.includes('card'))))
+  const box=(await caseOf(ctx,s.a.target)).index
+  await grab(ctx,'right',box)
+  await carry(ctx,'right',box,scanner,{within:.03})
+  await wait(page,()=>shift.pad.head.startsWith('Correct'))
+  assert.equal(await page.evaluate(()=>shift.pad.sub),'Clue 1 of 10')
+  assert.ok((await state()).score>0)
+  await carry(ctx,'right',box,[-.06,1.15,-.68],{within:.03})
+  await letGo(ctx,'right')
+  await wait(page,()=>shift.pad.sub==='Clue 2 of 10')
   await noMenus(ctx)
 })
 

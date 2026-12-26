@@ -29,6 +29,8 @@ const events=[
   ['Collector fair','Requires the boutique. Bring the whole neighborhood out.']
 ]
 const names=['Original blue','Midnight plum','Holiday red','Sea foam','Autumn']
+const count=(n,word)=>n+' '+word+(n===1?'':'s')
+const record=m=>count(m.visits,'visit')+' · '+count(m.points,'stamp')+' · '+cash(m.debt)+' due'
 const copy=(g,id)=>button(g.s.catalog[id].title,()=>g.show('title',id),
   format[g.s.stock[id].format]+' · '+condition[g.s.stock[id].status]+(g.s.catalog[id].rare?' · Rare':'')+' · '+g.s.catalog[id].year,'',id)
 
@@ -199,13 +201,14 @@ export function office(g,id,arg) {
     case 'members':
       return page('Membership file','Scan a card at checkout to enroll someone. With the loyalty club, four stamps earn a free rental.',people.map((p,i)=>{
         const m=s.members[i]
-        return nav(g,p.name,'member',m.active?m.visits+' visits · '+m.points+' stamps · '+cash(m.debt)+' due':'Waiting to enroll',i)
+        return nav(g,p.name,'member',m.active||m.debt||m.visits?record(m):'Waiting to enroll',i)
       }),'REGULARS')
     case 'member': {
-      const m=s.members[arg]
-      return page(people[arg].name,'Age '+people[arg].age+' · '+m.visits+' rentals · '+m.points+' loyalty stamps · '+cash(m.debt)+' due. Last rental was '+(catalog[m.liked]?.title??'never recorded')+'.'+
-        (m.visits?'\nLast heard: '+stories[arg].word[Math.min(m.visits,6)-1]:'')+(m.visits>=giftAt?'\nOn your shelf: '+stories[arg].gift+'.':''),
-        [arg===a.guest&&!a.card&&main(g,'Scan member card',A.CARD),arg===a.guest&&a.due>0&&action(g,'Waive fee',A.WAIVE),nav(g,'Member list','members')],'NO. '+(10934+arg))
+      const m=s.members[arg],active=arg===a.guest&&a.phase<P.RECEIPT&&a.mode!==M.CHALLENGE
+      const gift=m.visits>=giftAt?'On your shelf: '+stories[arg].gift:count(giftAt-m.visits,'more visit')+' until a keepsake'
+      return page(people[arg].name,'Age '+people[arg].age+' · '+record(m)+'. '+(catalog[m.liked]?'Last rental: '+catalog[m.liked].title+'.':'No rentals yet.')+
+        (m.visits?'\nLast heard: '+stories[arg].word[Math.min(m.visits,6)-1]:'')+'\n'+gift+'.',
+        [active&&a.phase!==P.RETURN&&!a.card&&main(g,'Scan member card',A.CARD),active&&a.due>0&&action(g,'Waive fee',A.WAIVE),nav(g,'Member list','members')],'NO. '+(10934+arg))
     }
     case 'shelves': {
       const entries=stock.flatMap((t,i)=>[S.BIN,S.MISPLACED].includes(t.status)?[button(catalog[i].title,
@@ -234,7 +237,7 @@ export function office(g,id,arg) {
       else if(!s.has(U.BOUTIQUE))items.push(nav(g,'Unlock boutique','upgrade','',U.BOUTIQUE))
       return page(supply?'Stockroom':'Concessions',supply?'Restock in packs of five. Maximum 50 units per item.':(people[a.guest]?.name??'Guest')+' asked for '+products[a.snacks]+'. Select an item again to remove it.',items,supply?total:'EXTRAS • '+cash(s.extras))
     }
-    case 'bill':return page('Amount due • '+cash(s.total), (catalog[a.selected]?.title??'No case selected')+' · '+cash(a.scanned?s.rental:0)+' • Extras '+cash(s.extras)+debt,[
+    case 'bill':return page('Amount due • '+cash(s.balance), (catalog[a.selected]?.title??'No case selected')+' · '+cash(a.scanned?s.rental:0)+' • Extras '+cash(s.extras)+debt,[
       !a.scanned&&main(g,'Scan rental',A.SCAN),!a.card&&main(g,'Scan card',A.CARD),a.card&&a.scanned&&main(g,'Charge '+cash(s.total),A.CHARGE),
       a.due>0&&action(g,'Waive late fee',A.WAIVE),nav(g,'Add snacks','snacks'),nav(g,'Back to counter','guide')
     ],'REGISTER • '+(a.card?'MEMBER VERIFIED':'CARD REQUIRED'))

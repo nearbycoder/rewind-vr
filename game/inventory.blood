@@ -38,6 +38,7 @@ fn Store.file_case(mut s: Store, aisle: i32, order: i32) -> i32 {
     if aisle != m.genre || order != m.rank { return N_WRONG_BIN }
     s.stock[i].shelf = m.rank
     s.stock[i].status = S_SHELF
+    s.stock[i].fee = 0
     if t.status == S_MISPLACED || t.status == S_BIN {
         s.a.sorted += 1
         if s.a.sorted % 3 == 0 { s.a.respect(1) }
@@ -68,6 +69,7 @@ fn Store.park(mut s: Store) -> i32 {
     if t.format == F_VHS && t.position != 0 { return N_NEED_REWIND }
     s.stock[i].status = S_MISPLACED
     s.stock[i].shelf = -1
+    s.stock[i].fee = 0
     s.finish_case()
     N_PARKED
 }
@@ -79,6 +81,7 @@ fn Store.handle(mut s: Store, op: i32, x: i32, y: i32) -> i32 {
     let t = s.stock[i]
     let h = s.a.hand
     if op == A_PUT_DOWN {
+        if s.a.phase == P_RETURN { return N_NEED_SERVICE }
         if h != H_CLOSED || s.a.scanned != 0 { return N_BAD_STEP }
         s.a.clear_hands()
         return N_DOWN

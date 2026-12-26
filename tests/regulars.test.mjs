@@ -1,11 +1,124 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { game, visit } from './play.mjs'
-import { people } from '../content/people.js'
+import { people, pitch, reactions } from '../content/people.js'
 import { stories } from '../content/stories.js'
-import { greeting, farewell, gossip, keepsakes } from '../web/game/dialogue.js'
+import { greeting, farewell, gossip, keepsakes, dialogue, options, outcome } from '../web/game/dialogue.js'
+import { speech, perform, notepad } from '../web/game/clerk.js'
+import { office } from '../web/game/office.js'
 import { lesson, learned, SALE, RETURN } from '../web/game/lessons.js'
-import { Action as A, Phase as P, Note as N, giftAt } from '../content/contract.js'
+import { Action as A, Phase as P, Note as N, Hand as H, Status as S, Key as K, Deed as D, giftAt } from '../content/contract.js'
+
+test('the counter and headset remember the clue, a miss, a recovery and a first-try match',()=>{
+  assert.equal(reactions.length,people.length)
+  assert.equal(new Set(reactions.flat()).size,people.length*2)
+  const s=game('career',3),{a}=s,first=s.save()
+  const say=()=>{
+    const text=dialogue(s)[1]
+    assert.equal(speech({s}).text,text)
+    return text
+  }
+  const choices=options(s).map(m=>m.id),wrong=choices.filter(id=>id!==a.target)
+  assert.equal(s.total,299,'the initial quote is available before a scan')
+  assert.equal(s.balance,0,'no rental on the bill before a scan')
+  assert.equal(s.act(A.ASK,1),N.ASKED)
+  assert.equal(s.act(A.CHOOSE,wrong[0]),N.NO_MATCH)
+  const miss=say()
+  assert.ok(miss.includes(reactions[1][0])&&miss.includes('green'))
+  assert.ok(s.restore(s.save()))
+  assert.equal(say(),miss)
+  assert.deepEqual(options(s).map(m=>m.id),choices)
+  assert.equal(s.act(A.CHOOSE,wrong[1]),N.NO_MATCH)
+  assert.match(say(),/One last try.*green/)
+  assert.equal(s.act(A.CHOOSE,a.target),N.SCANNED)
+  assert.match(say(),/kept looking/)
+  assert.ok(say().includes(pitch[a.snacks]))
+  assert.ok(s.restore(first))
+  s.act(A.ASK,1)
+  s.act(A.CHOOSE,a.target)
+  assert.match(say(),/green box/)
+  assert.ok(s.restore(first))
+  s.act(A.CHOOSE,a.target)
+  assert.ok(say().startsWith(reactions[1][1]))
+})
+
+test('challenge feedback stays on the answered clue and a miss names the right title',()=>{
+  const s=game('challenge',24),{a}=s
+  for(let i=1;i<=10;i++){
+    const sub='Clue '+i+' of 10'
+    assert.equal(notepad({s}).sub,sub)
+    const right=i%2===1,answer=s.catalog[a.target].title
+    assert.equal(s.act(A.CHOOSE,right?a.target:options(s).find(m=>m.id!==a.target).id),right?N.CORRECT:N.WRONG_ANSWER)
+    assert.ok(s.restore(s.save()))
+    assert.equal(notepad({s}).sub,sub)
+    assert.equal(dialogue(s)[0],(right?'Correct':'Missed')+' • '+a.score+' pts')
+    assert.ok(speech({s}).text.includes(answer))
+    assert.equal(s.act(A.NEXT),i===10?N.CLOSED:N.ARRIVED)
+  }
+  assert.deepEqual([a.correct,a.missed,a.phase],[5,5,P.FINISHED])
+})
+
+test('an unpaid return follows Denny into next Friday, where it can be paid or waived once',()=>{
+  const s=game('career',1),{a}=s,denny=s.members[3],t=s.stock[0]
+  visit(s,false)
+  s.act(A.NEXT)
+  assert.equal(a.due,150)
+  assert.equal(s.act(A.PUT_DOWN),N.NEED_SERVICE)
+  assert.ok(s.restore(s.save()))
+  for(const op of [A.OPEN_CASE,A.REMOVE,A.INSPECT])s.act(op)
+  assert.equal(s.act(A.REPAIR,t.damage),N.FIXED)
+  s.act(A.LOAD,H.REWINDER)
+  s.act(A.REWIND)
+  for(let i=0;i<7;i++)s.step(.5)
+  for(const op of [A.EJECT,A.PACK,A.CLOSE_CASE])s.act(op)
+  assert.equal(s.act(A.PARK),N.PARKED)
+  assert.equal(t.status,S.MISPLACED)
+  assert.equal(t.fee,0)
+  assert.equal(s.act(A.DECLINE),N.DECLINED)
+  assert.equal(outcome(s),'No sale')
+  let total
+  perform({s,mix:{unlock(){},play(){}},host:{haptic(){}},toast(text){total=text}},{18:D.PRESS,19:K.TOTAL})
+  assert.equal(total,'No sale. Ring the bell.')
+  assert.equal(denny.debt,150)
+  assert.match(office({s},'members').items[3].detail,/\$1\.50 due/)
+  s.act(A.NEXT)
+  visit(s,false)
+  assert.equal(s.act(A.END),N.CLOSED)
+  assert.ok(s.restore(s.save()))
+  assert.equal(s.act(A.BEGIN),N.BEGUN)
+  assert.deepEqual([a.year,a.guest,a.phase,a.due],[1999,3,P.REQUEST,150])
+  const friday=s.save()
+  for(const waive of [false,true]){
+    assert.ok(s.restore(friday))
+    if(waive)assert.equal(s.act(A.WAIVE),N.WAIVED)
+    const cash=a.cash
+    visit(s,false)
+    assert.equal(a.last_fee,waive?0:150)
+    assert.equal(s.total,a.cash-cash)
+    assert.ok(s.restore(s.save()))
+    assert.equal(s.act(A.CHARGE),N.CANT_NOW)
+    assert.deepEqual([a.due,denny.debt,denny.visits],[0,0,1])
+    assert.equal(office({s},'member',3).items.length,1,'no waiver or card after checkout')
+  }
+})
+
+test('a keepsake follows three real visits across saves without counting a paid receipt twice',()=>{
+  const s=game('career',3),{a}=s
+  for(let i=0;i<50;i++){
+    if(a.phase===P.CLOSED)s.act(A.BEGIN)
+    const who=a.guest,before=keepsakes(s)
+    visit(s,false)
+    assert.ok(s.restore(s.save()))
+    assert.equal(s.act(A.CHARGE),N.CANT_NOW)
+    if(s.members[who].visits===giftAt){
+      assert.equal(keepsakes(s),before+1)
+      assert.ok(office({s},'member',who).body.includes(stories[who].gift))
+      return
+    }
+    s.act(a.tonight>=a.quota?A.END:A.NEXT)
+  }
+  assert.fail('nobody returned three times')
+})
 
 test('every regular has a whole story, and it fits in a speech bubble',()=>{
   assert.equal(stories.length,people.length)
@@ -52,6 +165,7 @@ test('being sent home without an R tape still counts as a visit',()=>{
         const before=s.members[0].visits
         s.act(A.VERIFY)
         assert.equal(s.act(A.DENY),N.REFUSED)
+        assert.equal(outcome(s),'ID refused')
         assert.equal(s.members[0].visits,before+1)
         return
       }

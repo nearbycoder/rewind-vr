@@ -1,5 +1,5 @@
 import { giftAt, Phase as P, Mode as M, Hand as H, Status as S, Media as F, Incident as E } from '../../content/contract.js'
-import { people, pitch, rejection } from '../../content/people.js'
+import { people, pitch, reactions } from '../../content/people.js'
 import { cursed } from '../../content/nightmare.js'
 import { stories } from '../../content/stories.js'
 
@@ -7,6 +7,7 @@ export const cash = cents => (cents<0?'−':'')+'$'+(Math.abs(cents)/100).toFixe
 export const format = ['VHS','Game','DVD']
 export const condition = ['In stock','On shelf','Out on loan','Return bin','Misplaced','Missing','Stolen']
 export const clock = ticks => Math.floor(Math.max(0,ticks)/600)+':'+String(Math.floor(Math.max(0,ticks)/10)%60).padStart(2,'0')
+export const clueNumber = a => Math.min(10,a.tonight+(a.phase===P.REQUEST?1:0))
 export const code = id => 'BK '+String(id+1).padStart(4,'0')
 export const short = item => item.title.replace(': Maximum Security','').replace(': The Final Countdown','')
 export const meta = m => [m.genre,m.year,m.rating,m.color+' box'].join(' · ')
@@ -68,6 +69,29 @@ export function clue(s) {
   ][(a.day+a.tonight)%4]
 }
 
+// Keep the response and the clue together on the counter and in the speech bubble.
+export function request(s) {
+  const {a}=s,hint=clue(s)
+  if(a.mode===M.CHALLENGE||a.target<0)return hint
+  if(a.attempts)return (a.attempts===1?reactions[a.guest][0]:'No luck. One last try?')+' '+hint
+  return a.hints?hint:greeting(s)+' '+hint
+}
+export function approval(s) {
+  const {a}=s
+  const match=a.attempts?'There it is! Glad we kept looking.':
+    a.hints===2?'That’s the '+s.catalog[a.target].color.toLowerCase()+' box!':
+    a.hints?'You got it!':reactions[a.guest][1]
+  return match+' '+pitch[a.snacks]+(a.due?' What’s this '+cash(a.due)+' fee?':'')
+}
+
+export function outcome(s) {
+  const {a}=s
+  if(a.mode===M.CHALLENGE)return a.last_grade?'Correct':'Missed'
+  if(!a.last_grade)return 'No sale'
+  if(a.last_guest===0&&s.titles[a.last_title]?.rating===3)return 'ID refused'
+  return a.last_total?'Paid':'Free rental'
+}
+
 // Distractors are real, available copies. Keep a conversation's layout stable across hints and saves.
 export function options(s) {
   const {a,stock,catalog}=s,goal=catalog[a.target]
@@ -99,7 +123,8 @@ export function handling(s) {
   const name=format[t.format]
   if(a.motor)return 'Rewinding • '+clock(t.position)+' left. Wait for the brake or press stop.'
   if(a.playing)return 'Playing '+m.title+' • '+clock(t.position)
-  if(a.hand===H.REWINDER)return t.damage?'The deck ate the tape. Eject it and check the spools.':t.position?'Press the yellow rewind key.':'All the way back. Press eject.'
+  if(a.hand>=H.REWINDER&&t.damage)return 'The deck ate the tape. Eject it and check the spools.'
+  if(a.hand===H.REWINDER)return t.position?'Press the yellow rewind key.':'All the way back. Press eject.'
   if(a.hand===H.PLAYER)return t.position>=240?'End of preview. Rewind or eject.':'Press play on the deck. The CRT is above it.'
   if(a.hand===H.CONSOLE)return 'Start the console or eject the cartridge.'
   if(a.hand===H.OUTSIDE){
@@ -133,19 +158,17 @@ export function dialogue(s) {
   if(a.mode===M.ARCADE)return ['Free play','Four games. Sixty seconds per credit. Set a local record.']
   if(!a.power)return ['Power cut','The thunder knocked out the lights. Reset the breaker by the front windows.']
   if(a.phase===P.RECEIPT){
+    if(a.mode===M.CHALLENGE)return [outcome(s)+' • '+a.score+' pts',m.title+'. '+m.staff]
     if(!a.last_grade)return [p.name,m?'I remembered! It was '+m.title+'. Maybe next week.':'I’ll try the shop down the street.']
-    if(a.mode===M.CHALLENGE)return ['Correct • '+a.score+' pts',m.title+'. '+m.staff]
     if(s.rated)return [p.name,s.members[a.guest].visits>1?farewell(s):'Fine. My real dad is picking me up in ten minutes anyway.']
     return [p.name,farewell(s)]
   }
   if(a.phase===P.RETURN)return [p.name,(!a.checked&&a.hand===H.CLOSED?p.returning+' ':'')+handling(s)]
-  if(a.phase===P.APPROVED)return [p.name,pitch[a.snacks]+(a.due?' What’s this '+cash(a.due)+' fee?':'')]
+  if(a.phase===P.APPROVED)return [p.name,approval(s)]
   if(held && (a.hand!==H.CLOSED || stock[a.selected].status!==S.SHELF))return [held.title,handling(s)]
+  if(a.mode===M.CHALLENGE)return ['Clue '+clueNumber(a)+' of 10',clue(s)]
   if(a.verified&&s.rated)return ['Nico • Age 15','So my library card doesn’t make me seventeen?']
-  if(a.mode===M.CHALLENGE)return ['Clue '+(a.tonight+1)+' of 10',clue(s)]
-  if(a.hints)return [p.name,clue(s)]
-  if(a.attempts)return [p.name,rejection[a.attempts-1]+' '+clue(s)]
-  return [p.name,greeting(s)+' '+clue(s)]
+  return [p.name,request(s)]
 }
 
 export const incidents=[

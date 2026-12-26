@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {session} from './session.mjs'
+import {game,visit as serve} from '../play.mjs'
 import {Phase as P,Hand as H,Spot as Z,Status as S,Action as A} from '../../content/contract.js'
 
 test('a customer request, two scans, popcorn, reload, repair, rewind and file',async t=>{
@@ -47,6 +48,61 @@ test('a customer request, two scans, popcorn, reload, repair, rewind and file',a
   assert.equal((await state()).phase,P.REQUEST)
   assert.equal(await page.evaluate(()=>shift.s.stock[0].status),S.SHELF)
   assert.ok(await page.evaluate(()=>shift.mix.loaded.size>2))
+})
+
+test('an interrupted repair and a second try at Denny’s request leave one paid rental',async t=>{
+  const {page,click,visit,ready,state}=await session(t)
+  const s=game('career',3)
+  serve(s,false)
+  s.act(A.NEXT)
+  await visit()
+  assert.ok(await page.evaluate(save=>{const ok=shift.s.restore(save);shift.setScene();return ok},s.save()))
+  const reload=async()=>{await page.reload();await ready()}
+  // Read the last write before pagehide can save it again, as after an abrupt interruption.
+  const checkpoint=async()=>{
+    const saved=await page.evaluate(()=>{
+      const key=Object.keys(localStorage).find(key=>key.endsWith(':save:career'))
+      return JSON.parse(localStorage.getItem(key))
+    })
+    assert.ok(s.restore(saved))
+  }
+  const start=await state()
+  assert.deepEqual([start.guest,start.due,start.return_id],[3,150,0])
+  for(const name of ['Open case','Take out tape','Inspect tape','Splice tape','Load rewinder','Rewind'])await click(name)
+  assert.ok((await state()).motor)
+  await checkpoint()
+  assert.deepEqual([s.a.hand,s.stock[0].damage,s.a.motor],[H.REWINDER,0,1])
+  await reload()
+  await page.waitForFunction(()=>!shift.s.a.motor)
+  assert.deepEqual(await page.evaluate(()=>[shift.s.stock[0].position,shift.s.stock[0].damage,shift.s.a.reel_count]),[0,0,1])
+  for(const name of ['Eject tape','Pack tape','Close case','File on shelf',/^Adventure • J/])await click(name)
+  for(const name of ['Ask a question','What color was it?','Choose a title','Jurassic Parking','Scan case'])await click(name)
+  assert.match(await page.locator('#line').innerText(),/one more shelf/i)
+  await reload()
+  assert.equal((await state()).attempts,1)
+  await click('Thirty Bucks and a Tuba')
+  await click('Scan case')
+  assert.match(await page.locator('#line').innerText(),/kept looking.*\$1\.50/)
+  await click('Join & scan card')
+  await click('Add Hot popcorn')
+  await checkpoint()
+  assert.deepEqual([s.a.phase,s.a.card,s.total],[P.APPROVED,1,704])
+  await reload()
+  assert.equal((await state()).phase,P.APPROVED)
+  await click('Charge $7.04')
+  await reload()
+  const paid=await state()
+  assert.deepEqual([paid.cash-start.cash,paid.last_fee,paid.due,start.popcorn-paid.popcorn],[704,150,0,1])
+  const [copy,member]=await page.evaluate(()=>[shift.s.stock[shift.s.a.last_title],shift.s.members[3]])
+  assert.deepEqual([copy.status,copy.rents,copy.borrower,member.debt,member.visits],[S.RENTED,1,3,0,1])
+  await click('Manager')
+  await page.keyboard.press('ArrowRight')
+  await click('Memberships')
+  await click('Denny')
+  const file=await page.locator('#sheet').innerText()
+  assert.match(file,/1 visit · 0 stamps · \$0\.00 due/)
+  assert.match(file,/2 more visits until a keepsake/)
+  assert.doesNotMatch(file,/Waive fee|Scan member card/)
 })
 
 test('a Blood XR pointer grabs the box and carries it across the physical scanner',async t=>{

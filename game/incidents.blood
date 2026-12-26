@@ -46,17 +46,23 @@ fn Store.incident(mut s: Store, what: i32) {
             s.a.special = id
         } else { s.a.incident = EV_QUIET }
     }
-    if what == EV_SWITCH || what == EV_COINS {
-        if s.count(S_RENTED) == 0 && s.count(S_BIN) == 0 {
-            for i in 0..s.stock.len() {
-                if s.stock[i].status == S_SHELF {
-                    s.stock[i].status = S_RENTED
-                    s.stock[i].borrower = 9
-                    s.stock[i].due = s.a.day - 1
-                    break
-                }
+    if what == EV_COINS {
+        if s.a.late == 0 && s.members[9].debt == 0 { s.a.incident = EV_QUIET; return }
+        // Walter brings his own old rental. Leave everyone else's outstanding loans alone.
+        for t in s.stock {
+            if t.status == S_RENTED && t.borrower == 9 && t.due <= s.a.day { return }
+        }
+    }
+    if what == EV_COINS || (what == EV_SWITCH && s.count(S_RENTED) == 0 && s.count(S_BIN) == 0) {
+        for i in 0..s.stock.len() {
+            if s.stock[i].status == S_SHELF && s.stock[i].ready() {
+                s.stock[i].status = S_RENTED
+                s.stock[i].borrower = 9
+                s.stock[i].due = s.a.day - 1
+                return
             }
         }
+        s.a.incident = EV_QUIET
     }
 }
 

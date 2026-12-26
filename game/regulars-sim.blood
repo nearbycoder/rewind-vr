@@ -38,17 +38,25 @@ fn Store.find_request(mut s: Store) {
     if s.a.mode == M_NIGHTMARE && s.a.special >= 0 { s.a.target = s.a.special }
 }
 
-fn Store.loan_back(mut s: Store, id: i32, guest: i32) {
+/// The account follows the borrower. A copy in the bin may be filed by anyone.
+fn Store.post_fee(mut s: Store, guest: i32, fee: i32) {
+    if guest < 0 || guest >= PATRONS.to_i32() { return }
+    let who = guest.to_u64()
+    s.members[who].debt = low(4995,s.members[who].debt + fee)
+    if s.a.guest == guest && s.a.phase < P_RECEIPT { s.a.due = s.members[who].debt }
+}
+
+fn Store.loan_back(mut s: Store, id: i32) {
     let i = id.to_u64()
     let t = s.stock[i]
+    let guest = t.borrower
+    s.a.guest = guest
     s.stock[i].status = S_BIN
     // Walter's first return is from the previous owner's era. After that he pays like anyone else.
     let ancient = guest == 9 && (s.members[9].visits == 0 || (s.a.incident == EV_COINS && s.a.resolved == 0))
     let late_days = if ancient { 782 } else { high(0, s.a.day - t.due) + s.a.roll(3) }
-    let fee = low(4995, late_days * s.a.late)
-    s.stock[i].fee = fee
-    s.a.due = fee
-    s.members[guest.to_u64()].debt = fee
+    s.post_fee(guest,late_days * s.a.late)
+    s.stock[i].fee = 0
     s.stock[i].borrower = -1
     if t.format == F_VHS && (guest == 3 || s.a.roll(4) != 0) {
         s.stock[i].position = 95 + s.a.roll(146)
@@ -56,7 +64,6 @@ fn Store.loan_back(mut s: Store, id: i32, guest: i32) {
     if s.a.roll(4) == 0 || guest == 3 { s.stock[i].damage = 1 + s.a.roll(2) }
     if s.a.incident == EV_SWITCH && s.a.resolved == 0 { s.a.wrong_case = 1 }
     s.a.return_id = id
-    s.a.guest = guest
     s.a.phase = P_RETURN
     let _ = s.pick(id)
 }
@@ -84,21 +91,22 @@ fn Store.next_guest(mut s: Store) {
     if first && mode == M_CAREER { guest = 1 }
     if mode == M_MIDNIGHT { guest = [11i32, 6, 8, 2, 10, 9, 3][s.a.roll(7).to_u64()] }
     if mode == M_COLLECTOR && s.a.tonight % 3 == 0 { guest = 8 }
-    if s.a.incident == EV_COINS && s.a.resolved == 0 { guest = 9 }
+    let coins = s.a.incident == EV_COINS && s.a.resolved == 0
+    if coins { guest = 9 }
     s.a.guest = guest
+    s.a.due = s.members[guest.to_u64()].debt
     s.a.snacks = s.a.roll(3)
     if s.a.has(U_BOUTIQUE) && s.a.roll(3) == 0 { s.a.snacks = 3 + s.a.roll(2) }
     s.a.customer_style = if mode == M_CHALLENGE { low(3, s.a.tonight / 3) } else { low(3, s.a.day / 4 + s.a.roll(2)) }
     // Every other visit starts with a return. The rest are walk-ins, so borrowing a tape
     // never reserves the whole queue for the same few people. Incidents can cut the line.
-    let waiting = (s.a.incident == EV_COINS || s.a.incident == EV_SWITCH) && s.a.resolved == 0
+    let waiting = coins || (s.a.incident == EV_SWITCH && s.a.resolved == 0)
     if mode != M_CHALLENGE && mode != M_RUSH && !(mode==M_CAREER && first) && (s.a.tonight % 2 == 1 || waiting) {
         // Only one return per visit. Overdue customers have priority.
         for i in 0..s.stock.len() {
             let t = s.stock[i]
-            if t.status == S_RENTED && t.due <= s.a.day {
-                let who = if s.a.incident == EV_COINS { 9 } else { t.borrower }
-                s.loan_back(i.to_i32(), who)
+            if t.status == S_RENTED && t.due <= s.a.day && (!coins || t.borrower == 9) {
+                s.loan_back(i.to_i32())
                 return
             }
         }
@@ -106,7 +114,7 @@ fn Store.next_guest(mut s: Store) {
             if s.stock[i].status == S_BIN {
                 s.a.return_id = i.to_i32()
                 s.a.phase = P_RETURN
-                s.a.due = s.stock[i].fee
+                if s.a.incident == EV_SWITCH && s.a.resolved == 0 { s.a.wrong_case = 1 }
                 let _ = s.pick(s.a.return_id)
                 return
             }

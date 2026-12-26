@@ -5,7 +5,7 @@ import { people } from '../../content/people.js'
 import { cursed } from '../../content/nightmare.js'
 import { games } from '../arcade/games.js'
 import { score,slot } from '../engine/saves.js'
-import { cash,daily,clock,format,handling,gossip,keepsakes } from './dialogue.js'
+import { cash,daily,clock,format,handling,gossip,keepsakes,outcome } from './dialogue.js'
 import { button,nav,action,main,page,desk,ask,advance,filing,available,mediaItems } from './commands.js'
 import { office } from './office.js'
 
@@ -110,8 +110,10 @@ export function menu(g) {
     case 'ask':return ask(g)
     case 'file':return filing(g,arg)
     case 'receipt':
+      if(a.mode===M.CHALLENGE&&a.last_guest>=0)return page(outcome(s)+' • '+a.score+' pts',s.catalog[a.last_title].title+' · '+s.catalog[a.last_title].staff,
+        [a.phase===P.RECEIPT&&advance(g),nav(g,'Review score','report')],'RECOMMENDATION CHALLENGE')
       return page(a.last_guest<0?'No receipt yet':people[a.last_guest].name+' • '+cash(a.last_total),
-        a.last_guest<0?'Your next transaction will print here.':(s.catalog[a.last_title]?.title||'No rental')+' · '+cash(a.last_total-a.last_fee-a.last_extra)+'\nExtras '+cash(a.last_extra)+' • Late fee '+cash(a.last_fee)+' • '+(a.last_grade?'Closed':'No sale'),
+        a.last_guest<0?'Your next transaction will print here.':(s.catalog[a.last_title]?.title||'No rental')+' · '+cash(a.last_total-a.last_fee-a.last_extra)+'\nExtras '+cash(a.last_extra)+' • Late fee '+cash(a.last_fee)+' • '+outcome(s),
         [a.phase===P.RECEIPT&&advance(g),nav(g,'Review shift','report'),nav(g,'Back to desk','guide')],'DOT MATRIX • LAST SALE')
     case 'report':return report(g)
     case 'stats':return page('Your record','Across '+a.day+' Fridays you served '+a.served+' customers, filed '+a.sorted+' cases, rewound '+a.reel_count+' tapes and placed '+a.orders+' orders. Best streak '+a.best+'. '+a.trophy+' rare editions. '+a.loyalty+' new members.',[

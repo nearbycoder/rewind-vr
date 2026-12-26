@@ -4,7 +4,7 @@ import { cursed } from '../../content/nightmare.js'
 import { layout } from '../../content/layout.js'
 import { drawTrailer } from '../cinema/trailers.js'
 import { createGame } from '../arcade/games.js'
-import { cash,clock,code } from './dialogue.js'
+import { cash,clock,code,outcome,clueNumber } from './dialogue.js'
 
 export function canvas(w,h){
   const c=document.createElement('canvas')
@@ -40,6 +40,12 @@ function terminal(c,s,time) {
     line('Tape drive not responding',120,cream)
     line('Reconnect modem to recover.',186,cream)
     line('Retry?  Y/N _',274,cream)
+  }else if(a.mode===M.CHALLENGE){
+    line('BK/R • CLUE '+clueNumber(a)+' OF 10',46,green,40)
+    line(a.phase===P.REQUEST?'SCAN ONE CASE':outcome(s).toUpperCase(),103,cream,40)
+    line(s.catalog[a.phase===P.REQUEST?a.selected:a.last_title]?.title.toUpperCase()??'ONE GUESS • 15 PTS PER HINT',150)
+    line('STREAK  '+a.streak+'      BEST  '+a.best,204)
+    line(a.score+' PTS',292,gold,68)
   }else{
     const paid=a.phase===P.RECEIPT
     const id=paid?a.last_title:a.selected
@@ -51,9 +57,9 @@ function terminal(c,s,time) {
       a.scanned?(a.card?'READY FOR PAYMENT':'SCAN MEMBER CARD'):a.card?'CARD OK • SCAN CASE':'READY FOR INPUT',185,green,29)
     fill(c,18,213,442,2,'#41747a')
     c.textAlign='right'
-    text(c,cash(paid?a.last_total:(a.scanned?s.total:a.due+s.extras)),457,280,62,gold,230)
+    text(c,cash(s.balance),457,280,62,gold,230)
     c.textAlign='left'
-    line(paid?'PAID':'TOTAL',276,cream,44)
+    text(c,paid?outcome(s).toUpperCase():'TOTAL',18,276,44,cream,195)
     line('> '+(a.online?'ONLINE':'LOCAL')+'  '+(a.power?'SP':'--')+(Math.floor(time)%2?' _':''),329,green,29)
   }
   scanlines(c,time)

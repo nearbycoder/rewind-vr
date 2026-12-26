@@ -40,6 +40,36 @@ test "a loyalty rental still has a case to hand over" {
     assert s.a.last_total == 0 && s.handoff()
 }
 
+test "a traced copy cannot transfer its fee to the next person at the counter" {
+    let s = shop_for_test(M_CAREER)
+    assert s.stock[0].borrower == 3
+    assert s.command(A_TRACK,0,0) == N_TRACKED
+    assert s.members[3].debt == 75 && s.a.due == 0 && s.stock[0].fee == 0
+    assert s.command(A_TRACK,0,0) == N_NOT_DUE
+    assert s.command(A_CHOOSE,4,0) == N_SCANNED
+    assert s.command(A_CARD,0,0) == N_MEMBER
+    assert s.command(A_CHARGE,0,0) == N_PAID
+    assert s.a.last_fee == 0 && s.members[3].debt == 75
+    assert s.command(A_NEXT,0,0) == N_ARRIVED
+    assert s.a.return_id == 0 && s.a.due == s.members[s.a.guest.to_u64()].debt
+    assert s.command(A_PUT_DOWN,0,0) == N_NEED_SERVICE
+    assert s.a.selected == s.a.return_id
+}
+
+test "Walter brings his own tape for loose change, even when Denny is overdue" {
+    let s = shop_for_test(M_CAREER)
+    s.a.day = 2
+    s.incident(EV_COINS)
+    s.next_guest()
+    assert s.a.guest == 9 && s.a.return_id > 0 && s.a.due == 4995
+    assert s.stock[0].status == S_RENTED && s.stock[0].borrower == 3
+    assert s.command(A_WAIVE,0,0) == N_WAIVED
+    assert s.a.due == 0 && s.members[9].debt == 0 && s.a.resolved == 1
+    s.a.late = 0
+    s.incident(EV_COINS)
+    assert s.a.incident == EV_QUIET
+}
+
 test "the rewind motor cannot conceal damage or keep turning after eject" {
     let s = shop_for_test(M_ASMR)
     assert s.a.selected == 0

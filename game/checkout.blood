@@ -55,6 +55,7 @@ fn Store.receipt(mut s: Store, grade: i32, total: i32) {
     s.a.last_fee = if grade > 0 { s.a.due } else { 0 }
     s.a.last_extra = if grade > 0 { s.a.extras() } else { 0 }
     s.a.last_grade = grade
+    s.a.due = 0
     s.a.tonight += 1
     s.a.phase = P_RECEIPT
     s.a.clear_hands()
@@ -91,6 +92,7 @@ fn Store.checkout(mut s: Store, op: i32, x: i32) -> i32 {
         s.a.waived = s.a.due
         s.a.due = 0
         s.members[guest].debt = 0
+        if s.valid(s.a.return_id) { s.stock[s.a.return_id.to_u64()].fee = 0 }
         s.a.respect(2)
         if s.a.incident == EV_COINS { s.a.resolved = 1 }
         return N_WAIVED

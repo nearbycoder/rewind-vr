@@ -56,8 +56,18 @@ export const quantity=['candy','soda','popcorn','shirt','figure']
 export const products=['Sour Satellites','Cherry Fizz','Hot popcorn','Store T-shirt','Collector figure']
 export const pitch=['I’d kill for something sour.','Do you still sell that red soda?','Is that real butter I smell?',
   'Got the shirt in my size?','I’m missing the last little figurine.']
-export const rejection=[
-  'No, but that would make a great double feature.',
-  'I’d know it if I saw the box. That isn’t the box.',
-  'Closer. Unless I’m thinking of a different weekend.'
+// A miss and a first-try match, in membership file order.
+export const reactions=[
+  ['Nope. Dad’s got that one.', 'How’d you know? Did Dad call?'],
+  ['The twins vetoed that one.', 'First try! Even the twins agree.'],
+  ['No, that’s on my B list.', 'Exactly. You know your cuts.'],
+  ['Nope. Try one more shelf.', 'Got it before my pager did!'],
+  ['Nope. Another credit?', 'You just beat my best time!'],
+  ['No, I’d remember that box.', 'You got it from the color!'],
+  ['That one’s in every library.', 'Right on the money. Quietly.'],
+  ['“No.” “For once we agree.”', '“That’s it!” “We both said it!”'],
+  ['No. Different spine.', 'Yes! You’ve got a collector’s eye.'],
+  ['No, I returned that one. I think.', 'That’s it! Just as I remember.'],
+  ['That’s the other recording.', 'You knew which one. Interesting.'],
+  ['I slept through that one.', 'Bingo. You’re wide awake.']
 ]

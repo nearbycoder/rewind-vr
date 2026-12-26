@@ -191,6 +191,7 @@ export class Runtime extends Shift {
         this.save()
       }
       if(this.previousMotor&&!a.motor&&s.note===N.REWOUND){
+        this.save()
         this.mix.play('clunk')
         this.handled(N.REWOUND,a.selected)
         this.toast('Rewound to 00:00')

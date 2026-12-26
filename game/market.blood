@@ -143,7 +143,8 @@ fn Store.business(mut s: Store, op: i32, x: i32, y: i32) -> i32 {
         s.stock[i].status = S_BIN
         s.stock[i].borrower = -1
         s.stock[i].position = if t.format == F_VHS { 222 } else { 0 }
-        s.stock[i].fee = if t.status == S_RENTED { s.a.late } else { 0 }
+        if t.status == S_RENTED { s.post_fee(t.borrower,s.a.late) }
+        s.stock[i].fee = 0
         s.a.tracker += 1
         return N_TRACKED
     }

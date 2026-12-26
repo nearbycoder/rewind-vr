@@ -27,14 +27,13 @@ function counter(s,spot){
     return ['Finish servicing case','guide']
   }
   if(a.guest<0||a.mode===M.NIGHTMARE)return ['At the counter','guide']
-  if(a.mode===M.CHALLENGE&&a.selected<0)return ['Choose a title','guide']
+  if(a.mode===M.CHALLENGE)return spot===Z.SCANNER&&a.selected>=0?['Scan '+s.catalog[a.selected].title,A.SCAN]:['Choose a title','guide']
   if(a.verified&&s.rated)return ['Check age restriction','guide']
   if(till){
     if(a.scanned&&a.card)return ['Collect '+cash(s.total),A.CHARGE]
     return [a.scanned?'Review bill · Card required':'Review bill','bill']
   }
   if(spot===Z.SCANNER&&a.selected>=0&&!a.scanned)return ['Scan '+s.catalog[a.selected].title,A.SCAN]
-  if(a.mode===M.CHALLENGE)return ['Choose a title','guide']
   if(a.guest===0&&!a.verified)return ['Check photo ID',A.VERIFY]
   if(a.card)return [a.scanned?'Review bill':'Card scanned · Pick a case',a.scanned?'bill':'guide']
   return [s.members[a.guest].active?'Scan member card':'Join & scan card',A.CARD]
