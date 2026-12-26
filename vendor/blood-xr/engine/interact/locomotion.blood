@@ -321,7 +321,11 @@ pub fn Locomotion.step(mut l: Locomotion, mut w: bxr.World, t: bxr.input.Tracker
     if fresh { l.rest(mut w); l.feet = f.head.pos }
     let rig = w.rig
     // Someone else moved the player since the poses were read. They are right from the next frame.
-    if rig != f.rig { l.feet = rig.to_world(f.rig.to_room(f.head)).pos; return Moved { jumped: true, turned: 0.0, landed: .None } }
+    if rig != f.rig {
+        l.cancel_gestures(mut w)
+        l.feet = rig.to_world(f.rig.to_room(f.head)).pos
+        return Moved { jumped: true, turned: 0.0, landed: .None }
+    }
     let flat = f.mode == bxr.abi.MODE_FLAT
     let dt = std.f32.min(f.dt, 0.1)
     let acts = actors(t, f)
@@ -351,15 +355,22 @@ priv fn Locomotion.may(l: Locomotion, way: Way) -> bool {
     }
 }
 
+/// Call when a menu takes over instead of stepping. An old aim or thumb turn
+/// must not move the player when control returns.
+pub fn Locomotion.cancel_gestures(mut l: Locomotion, mut w: bxr.World) {
+    l.busy = [false; 2]
+    l.shown = [Shown {}; 2]
+    l.lean = [Lean {}; 2]
+    l.teleport.cancel(mut w)
+}
+
 /// Puts everything away.
 priv fn Locomotion.rest(mut l: Locomotion, mut w: bxr.World) {
     l.going = .None
     l.vignette = 0.0
     l.swing = Swing {}
-    l.shown = [Shown {}; 2]
-    l.lean = [Lean {}; 2]
     l.walk.vel = math.Vec3.ZERO
-    l.teleport.cancel(mut w)
+    l.cancel_gestures(mut w)
     l.hint.age = LESSON
     l.hint.glow = 0.0
     l.hint.step(mut w, bxr.input.Pose.IDENTITY, 0.0, [false; 3], false, false, 0.0)
@@ -431,7 +442,10 @@ priv fn Locomotion.in_headset(
     if !signing {
         out = l.sticks(mut w, mut rig, acts, head, dt)
     }
-    if !signing && !out.jumped {
+    if signing || out.jumped {
+        // Either thumb could leave the cameras and come back tilted while aiming.
+        l.lean = [Lean {}; 2]
+    } else {
         let turned = l.lean_turn(mut w, mut rig, t, head, free, dt)
         if turned != 0.0 {
             l.learned(mut w, .Turn)

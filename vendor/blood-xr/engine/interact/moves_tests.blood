@@ -972,3 +972,54 @@ test "the other thumb must rearm after losing tracking during a turn" {
         assert m.turned < -0.2
     }
 }
+
+test "neither thumb can inherit a turn through a cancelled or completed hand teleport" {
+    for hz in RATES {
+        for h in 0..2u64 {
+            for land in [false, true] {
+                let m = mover(hz)
+                m.hands[h] = thumb_up(h, 0.0)
+                m.wait(0.4)
+                m.hands[1 - h] = ell(1 - h, 0.1, 0.0)
+                m.wait(0.5)
+                assert m.l.teleport.aiming().is_some()
+                m.hands[h].seen = false
+                m.wait(0.14)
+                m.hands[h] = thumb_up(h, 1.0)
+                m.wait(0.14)
+                assert m.l.teleport.aiming().is_some() && m.turned == 0.0
+                if land { m.hands[1 - h].thumb = 0.0 } else { m.hands[1 - h].rest = 0.0 }
+                m.wait(0.5)
+                assert m.l.teleport.aiming() is .None && m.landed.is_some() == land
+                assert m.turned == 0.0
+                m.hands[h] = thumb_up(h, 0.0)
+                m.wait(0.3)
+                m.hands[h] = thumb_up(h, 1.0)
+                m.wait(0.4)
+                assert m.turned < -0.2
+            }
+        }
+    }
+}
+
+test "moving the rig between reading poses and stepping cancels the old aim and turn" {
+    for hz in RATES {
+        for aim in [false, true] {
+            let m = mover(hz)
+            m.hands[1] = thumb_up(1, 0.0)
+            m.wait(0.4)
+            if aim { m.hands[0] = ell(0, 0.1, 0.0); m.wait(0.5) }
+            assert m.l.teleport.aiming().is_some() == aim
+            // The shop stands the player at a station after the frame was decoded.
+            let f = bxr.input.Frame.decode(m.input)
+            m.w.rig.stand(f.head, math.Vec3.new(2.0, 0.0, -1.0), 0.0)
+            let moved = m.l.step(mut m.w, m.t, f)
+            assert moved.jumped && m.l.teleport.aiming() is .None
+            let here = m.place()
+            m.hands[1] = thumb_up(1, 1.0)
+            m.hands[0].thumb = 0.0
+            m.wait(0.5)
+            assert m.place() == here && m.turned == 0.0
+        }
+    }
+}

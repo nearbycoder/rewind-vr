@@ -148,3 +148,33 @@ test "a horror action cannot affect a normal shop" (seed: u64) {
     assert s.command(A_RECORD,0,0) == N_CANT_NOW
     assert s.a.realm == 0 && s.a.special == -1
 }
+
+test "opening the clipboard cancels the aisle teleport but a new one still works" {
+    let w = bxr.World.new()
+    let g = setup(mut w)
+    g.store = shop_for_test(M_CAREER)
+    g.controls[2] = 4.0
+    let f = still_frame(0.0)
+    f.mode = bxr.abi.MODE_VR
+    f.head = at(0.0,1.57,-3.0)
+    f.hands[1].kind = bxr.abi.HAND_CONTROLLER
+    f.hands[1].tracked = bxr.abi.TRACKED_GRIP | bxr.abi.TRACKED_AIM
+    f.hands[1].grip = at(0.18,1.2,-3.3)
+    f.hands[1].aim = f.hands[1].grip
+    f.hands[1].stick.y = -1.0
+    update(mut g,mut w,f)
+    assert g.loco.teleport.aiming().is_some()
+    let here = w.rig
+    g.controls[2] = 1.0
+    f.hands[1].stick.y = 0.0
+    update(mut g,mut w,f)
+    assert g.loco.teleport.aiming() is .None
+    g.controls[2] = 4.0
+    update(mut g,mut w,f)
+    assert w.rig == here
+    f.hands[1].stick.y = -1.0
+    update(mut g,mut w,f)
+    f.hands[1].stick.y = 0.0
+    update(mut g,mut w,f)
+    assert w.rig.pos.z < here.pos.z - 2.0
+}

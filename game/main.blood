@@ -95,7 +95,11 @@ fn update(mut g: Game, mut w: bxr.World, f: bxr.input.Frame) {
     // In a headset only the clipboard, a hand on an arcade stick and a console game keep the player where they are.
     let still = if flat { g.controls[2] > 0.5 } else { (g.controls[2] > 0.5 && g.controls[2] < 1.5) || (g.controls[2] > 4.5 && (g.controls[19] < 0.0 || g.clerk.joy >= 0)) }
     g.loco.mute = [g.clerk.grip[0] >= 0, g.clerk.grip[1] >= 0]
-    if g.controls[10] == 0.0 && !still && g.store.a.realm==0 { let _ = g.loco.step(mut w,g.tracker,f) }
+    if g.controls[10] == 0.0 && !still && g.store.a.realm==0 {
+        let _ = g.loco.step(mut w,g.tracker,f)
+    } else if !flat {
+        g.loco.cancel_gestures(mut w)
+    }
     g.room.haunt(mut w,g.store.a,f)
     // Putting the headset on is walking into a dark shop and finding the switch.
     if !flat && !g.clerk.live && g.store.a.realm == 0 && g.store.a.phase < P_CLOSED { g.room.lights_on() }
