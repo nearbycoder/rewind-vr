@@ -1,6 +1,6 @@
 // node native/check.mjs [--android-object | --android] [--keep]
 import { execFileSync } from 'node:child_process'
-import { accessSync, constants, cpSync, existsSync, mkdirSync, mkdtempSync,
+import { accessSync, constants, cpSync, mkdirSync, mkdtempSync,
   readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -10,6 +10,9 @@ import { replay } from './replay.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const flags = ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror']
+// Blood would keep a compiler database for every temporary folder in ~/.cache/blood.
+// This one is removed with the folder.
+const here = ['--db', '.blood']
 const bytes = path => statSync(path).size
 const usage = `Usage: node native/check.mjs [--android-object | --android] [--keep]
 
@@ -22,7 +25,7 @@ No device is accessed. See docs/native.md for requirements and device checks.`
 
 // Google's darwin-x86_64 toolchain directory is also used on Apple silicon.
 function ndkBin(home = process.env.ANDROID_NDK_HOME) {
-  if (!home) throw Error('Set ANDROID_NDK_HOME to the root of an installed Android NDK (r28 or newer).')
+  if (!home) throw Error('Set ANDROID_NDK_HOME to the root of an installed Android NDK (r27 or newer).')
   const bin = resolve(home, 'toolchains/llvm/prebuilt', process.platform + '-x86_64', 'bin')
   for (const tool of ['clang', 'llvm-nm', 'llvm-readelf']) {
     const path = join(bin, tool)
@@ -46,10 +49,9 @@ function androidBuild(run, dir, bin) {
   mkdirSync(folder)
   const library = join(folder, bin ? 'librewind.so' : 'rewind.o')
   const header = join(folder, 'rewind.h')
-  const cc = bin && join(bin, 'clang')
-  const compiler = bin ? { BLOOD_CC: join(root,'native/cc-android.sh'), REWIND_NDK_CC: cc }
-    : { BLOOD_CC: join(root, 'native/cc-object.sh') }
-  run('blood', ['build', 'game', '--target', 'android-arm64', '--emit', 'cdylib',
+  const cc = bin ? join(bin, 'clang') : null
+  const compiler = { BLOOD_CC: cc ?? join(root, 'native/cc-object.sh') }
+  run('blood', ['build', 'game', ...here, '--target', 'android-arm64', '--emit', 'cdylib',
     '--emit-header', header, '-o', library], compiler)
   androidElf(library, bin ? 3 : 1)
   const symbols = bin ? run(join(bin, 'llvm-nm'), ['-D', '-g', library]) : run('nm', ['-g', library])
@@ -87,20 +89,19 @@ export async function check({ android = false, object = false, keep = false } = 
   let complete = false
   try {
     // Never contend with the web build's Blood database. Copy only the inputs,
-    // including uncommitted changes and the immutable, locked math package.
+    // including uncommitted changes. The locked math package comes from Blood's own
+    // cache, or from the network when it isn't there yet.
     for (const file of ['workspace.blood', 'package.lock', 'game', 'vendor/blood-xr/engine']) {
       cpSync(join(root, file), join(source, file), { recursive: true })
     }
-    const pkgs = join(root, '.blood/pkgs')
-    if (existsSync(pkgs)) cpSync(pkgs, join(source, '.blood/pkgs'), { recursive: true })
-    else run('blood', ['pkg', 'fetch'])
+    run('blood', ['pkg', 'fetch'])
     cpSync(join(root, 'native/smoke.c'), join(source, 'smoke.c'))
 
     const mac = process.platform === 'darwin'
     const wasm = join(dir, 'rewind.wasm')
     const library = join(dir, mac ? 'librewind.dylib' : 'librewind.so')
     const host = join(dir, 'rewind-smoke')
-    const build = ['build', 'game', '--emit', 'cdylib']
+    const build = ['build', 'game', ...here, '--emit', 'cdylib']
     run('blood', [...build, '--target', 'wasm32-unknown-unknown', '-o', wasm])
     run('blood', [...build, '--emit-header', join(dir, 'rewind.h'), '-o', library])
     writeFileSync(join(dir, 'replay.h'), await replay(readFileSync(wasm)))

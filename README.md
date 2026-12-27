@@ -26,7 +26,7 @@ The rain is coming down sideways. The return slot is jammed. Someone has just br
 
 The game runs the same compiled Blood simulation in the browser and in the integration tests.
 
-Use Node 24, Blood 0.0.19, Clang and LLD with `wasm-ld`. The [Blood installer](https://github.com/anomalyco/blood/tree/HEAD/tools/install) supports Apple silicon macOS and 64-bit Linux.
+Use Node 24, Blood 0.0.24, Clang and LLD with `wasm-ld`. The [Blood installer](https://github.com/anomalyco/blood/tree/HEAD/tools/install) supports Apple silicon macOS and 64-bit Linux.
 
 ```sh
 tools/install-blood.sh
