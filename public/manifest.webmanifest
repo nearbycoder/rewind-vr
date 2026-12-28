@@ -1,0 +1,29 @@
+{
+  "id": "/rewind-vr/play.html",
+  "name": "Be Kind, Rewind",
+  "short_name": "Rewind",
+  "description": "Run a neighborhood video store.",
+  "start_url": "./play.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0c1031",
+  "theme_color": "#0c1031",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
