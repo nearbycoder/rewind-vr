@@ -4,7 +4,7 @@
 
 ## Reproduce the check
 
-Use Node 24, Blood 0.0.24, a C11 compiler (`cc`), Clang and LLD including `wasm-ld`. Put them on `PATH`. The object check also uses `ld.lld` and an ELF-aware `nm`. Apple’s LLVM `nm` works. On an Apple silicon Mac with Homebrew LLD, run these commands from the project root.
+Use Node 24, Blood 0.0.28, a C11 compiler (`cc`), Clang and LLD including `wasm-ld`. Put them on `PATH`. The object check also uses `ld.lld` and an ELF-aware `nm`. Apple’s LLVM `nm` works. On an Apple silicon Mac with Homebrew LLD, run these commands from the project root.
 
 ```sh
 export PATH="$HOME/.blood/bin:/opt/homebrew/opt/lld/bin:$PATH"
@@ -41,7 +41,7 @@ The C host also passed under AddressSanitizer and UndefinedBehaviorSanitizer. Th
 
 ## Android build levels
 
-**Without an NDK**, `--android-object` runs Blood’s `--target android-arm64` code generator. [cc-object.sh](../native/cc-object.sh) passes the compiler’s real object list to `ld.lld -r` in place of the final shared-library link. The check verifies the ELF architecture, file type and the game symbols declared by Blood. The retained `arm64-v8a/rewind.o` has unresolved Android libc and compiler runtime references. It cannot be loaded or installed. The adapter depends on Blood 0.0.24’s linker arguments and fails on unexpected invocations.
+**Without an NDK**, `--android-object` runs Blood’s `--target android-arm64` code generator. [cc-object.sh](../native/cc-object.sh) passes the compiler’s real object list to `ld.lld -r` in place of the final shared-library link. The check verifies the ELF architecture, file type and the game symbols declared by Blood. The retained `arm64-v8a/rewind.o` has unresolved Android libc and compiler runtime references. It cannot be loaded or installed. The adapter depends on Blood 0.0.28’s linker arguments and fails on unexpected invocations.
 
 **With an installed [Android NDK](https://developer.android.com/ndk/guides/other_build_systems)**, use r27 or newer. Set the path to the versioned NDK root containing `toolchains/llvm`.
 
